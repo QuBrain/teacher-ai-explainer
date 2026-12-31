@@ -1,0 +1,78 @@
+# Ten hand-written cases: what a student types, and what a correct turn starts with.
+
+[settings]
+# The protocol has no end-of-turn message, so a turn ends when no node arrives for this long.
+idle_timeout_s = 10
+# A whole turn is abandoned after this long.
+turn_timeout_s = 300
+
+[[case]]
+id = "linear-easy"
+subject = "algebra"
+difficulty = "easy"
+prompt = "Solve 2x + 5 = 15"
+expect_first = "Given"
+
+[[case]]
+id = "quadratic"
+subject = "algebra"
+difficulty = "medium"
+prompt = "Solve x^2 - 5x + 6 = 0"
+expect_first = "Given"
+
+[[case]]
+id = "derivative-chain"
+subject = "calculus"
+difficulty = "medium"
+prompt = "Differentiate f(x) = sin(3x^2)"
+expect_first = "Given"
+
+[[case]]
+id = "integral-by-parts"
+subject = "calculus"
+difficulty = "hard"
+prompt = "Integrate x * e^x with respect to x"
+expect_first = "Given"
+
+[[case]]
+id = "lqr-controller"
+subject = "control"
+difficulty = "hard"
+prompt = "Explain how to design an LQR controller for a double integrator"
+expect_first = "Given"
+
+[[case]]
+id = "confused-student"
+subject = "algebra"
+difficulty = "easy"
+prompt = "I don't get why we divide both sides, can you explain again"
+expect_first = "Given"
+
+[[case]]
+id = "error-correction"
+subject = "calculus"
+difficulty = "medium"
+prompt = "I think the derivative of x^2 is x, is that right?"
+expect_first = "Given"
+provokes = "Self-Correction"
+
+[[case]]
+id = "unit-conversion"
+subject = "physics"
+difficulty = "easy"
+prompt = "Convert 60 mph into metres per second"
+expect_first = "Given"
+
+[[case]]
+id = "matrix-inverse"
+subject = "linear algebra"
+difficulty = "medium"
+prompt = "Find the inverse of [[2, 1], [1, 1]]"
+expect_first = "Given"
+
+[[case]]
+id = "open-ended"
+subject = "physics"
+difficulty = "hard"
+prompt = "Why does a spinning top not fall over"
+expect_first = "Given"

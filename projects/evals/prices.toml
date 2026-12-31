@@ -1,0 +1,67 @@
+# Prices in USD per million tokens from https://ollama.com/pricing; a missing optional key means that rate does not apply (D42).
+
+# Off-peak applies outside 12:00-18:00 UTC on weekdays, and all weekend, at half the base rate.
+[ollama."beam:cloud"]
+input = 0.125
+cached_input = 0.015
+output = 0.40
+
+[ollama."deepseek-v4.1-flash:cloud"]
+input = 0.30
+cached_input = 0.006
+output = 1.20
+off_peak_input = 0.15
+off_peak_cached_input = 0.003
+off_peak_output = 0.60
+
+[ollama."deepseek-v4.1-flash:1214-cloud"]
+input = 0.30
+cached_input = 0.006
+output = 1.20
+off_peak_input = 0.15
+off_peak_cached_input = 0.003
+off_peak_output = 0.60
+
+[ollama."gemma4:cloud"]
+input = 0.14
+cached_input = 0.05
+output = 0.40
+
+[ollama."glm-5.3-flash:cloud"]
+input = 0.15
+cached_input = 0.03
+output = 0.50
+
+[ollama."gpt-oss:120b-cloud"]
+input = 0.15
+cached_input = 0.014
+output = 0.60
+
+[ollama."gpt-oss:20b-cloud"]
+input = 0.07
+cached_input = 0.035
+output = 0.30
+
+[ollama."kimi-k3:cloud"]
+input = 3.00
+cached_input = 0.30
+output = 15.00
+
+# Above 200K prompt tokens in one request.
+[gemini."gemini-2.5-pro"]
+input = 1.25
+output = 10.00
+above_200k_input = 2.50
+above_200k_output = 15.00
+
+# Deprecated; a request may route to gemini-3.5-flash-lite, which then prices as unknown.
+[gemini."gemini-2.5-flash"]
+input = 0.30
+output = 2.50
+
+# A locally run model has no provider rate, so the operator declares one; undeclared reports as unattributed, never zero (D44).
+[[override]]
+model = "ollama/llama3.1:8b"
+input = 0.0
+output = 0.0
+basis = "local inference, electricity only"

@@ -307,6 +307,9 @@ GitHub Actions workflows in `.github/workflows/`, one job per unit:
   gate that checks the pin list is index-resolvable. That one is fatal on purpose: pip-audit
   installs the file into a throwaway venv, so an unresolvable pin list makes it error out
   *before* it scans anything, and `continue-on-error` would paint that as a green check.
+- `projects/evals` has no job: a run needs a reachable model and there is no deterministic
+  access to one on a runner. Its static gates and its offline tests run under `just test`, and a
+  run's report is shared out of band ([D47](docs/explanation/decisions/evals.md)).
 - The fastest local equivalent of CI is `just test`.
 
 ## Critical gotchas

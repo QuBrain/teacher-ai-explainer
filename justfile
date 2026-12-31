@@ -4,6 +4,7 @@ set windows-shell := ["powershell", "-NoProfile", "-Command"]
 set dotenv-load := true
 
 backend_dir := "projects/backend"
+evals_dir := "projects/evals"
 frontend_dir := "projects/frontend"
 lib_dir := "libs/teacher_ai_core"
 utils_dir := "utils"
@@ -32,12 +33,25 @@ install:
     cd {{lib_dir}} && uv sync --locked
     cd {{backend_dir}} && uv sync --locked
     cd {{utils_dir}} && uv sync --locked
+    cd {{evals_dir}} && uv sync --locked
     cd {{frontend_dir}} && npm ci
 
 # Fail if the layout drifted or a documentation rule broke (also runs in `test`)
 check:
     cd {{utils_dir}} && uv run --locked python check_layout.py ..
     cd {{utils_dir}} && uv run --locked python check_docs.py ..
+
+# Run every eval case; models come from EVALS_TUTOR_MODEL and EVALS_JUDGE_MODEL, or --tutor/--judge
+eval label="local" *args:
+    cd {{evals_dir}} && uv run --locked python run_evals.py --label {{label}} {{args}}
+
+# Run one eval case by id, which is what a fast loop looks like
+eval-case id *args:
+    cd {{evals_dir}} && uv run --locked python run_evals.py --case {{id}} --label {{id}} {{args}}
+
+# Test the eval harness itself
+eval-test:
+    cd {{evals_dir}} && uv run --locked pytest -v
 
 # Run both servers (backend :8000, frontend :5173)
 [parallel]
@@ -54,7 +68,7 @@ dev-frontend:
 # Lint, type check, and test every unit the same way CI does
 test: check lint test-python test-frontend build-frontend
 
-test-python: test-lib test-backend test-utils
+test-python: test-lib test-backend test-utils test-evals
 
 # pytest for the shared library
 test-lib:
@@ -67,6 +81,10 @@ test-backend:
 # pytest for the repo tooling (includes the layout rules)
 test-utils:
     cd {{utils_dir}} && uv run --locked pytest -v
+
+# pytest for the eval harness (offline: no model is called)
+test-evals:
+    cd {{evals_dir}} && uv run --locked pytest -v
 
 # ruff for every Python unit, using the root ruff.toml
 lint: lint-python lint-frontend
@@ -96,11 +114,12 @@ lock:
     cd {{lib_dir}} && uv lock
     cd {{backend_dir}} && uv lock
     cd {{utils_dir}} && uv lock
+    cd {{evals_dir}} && uv lock
     cd {{utils_dir}} && uv run --no-project python sync_requirements.py
 
 # Security: bandit SAST (non-fatal) then pip-audit, which decides the exit code
 audit:
-    -uvx bandit -r libs {{backend_dir}} -x "*/.venv,*/tests"
+    -uvx bandit -r libs {{backend_dir}} {{evals_dir}} -x "*/.venv,*/tests"
     uvx pip-audit -r {{backend_dir}}/requirements.txt
 
 # Remove generated environments and build output (cross-platform via Python)
