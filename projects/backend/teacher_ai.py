@@ -1,12 +1,4 @@
-# Dual-mode entrypoint for Teacher AI Explainer.
-#
-# Usage:
-#   python teacher_ai.py                  # standalone mode (default)
-#   python teacher_ai.py --mode standalone
-#   python teacher_ai.py --mode mcp       # MCP mode (not yet implemented)
-#
-# Standalone mode: FastAPI + WebSocket + LiteLLM. The server calls the LLM directly.
-# MCP mode: MCP server + WebSocket bridge. The user's LLM client drives the conversation.
+# Dual-mode entrypoint: standalone today, MCP planned; see projects/backend/README.md.
 
 import argparse
 import sys

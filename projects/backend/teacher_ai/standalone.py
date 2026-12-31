@@ -1,8 +1,4 @@
-# Standalone mode — FastAPI + WebSocket server that uses LiteLLM to call any LLM provider.
-# The server owns the LLM call loop: user types in browser → server calls LLM → nodes stream back.
-# Supports OpenAI, Anthropic, Gemini, Ollama, and 100+ providers.
-# All nodes and edges are auto-saved to SQLite for session persistence.
-# Supports cancel: send {"type": "cancel"} to stop the current LLM inference mid-stream.
+# Standalone mode: the server owns the LLM call loop; see projects/backend/README.md.
 
 import asyncio
 import json
@@ -22,8 +18,6 @@ from teacher_ai_core.settings import Settings
 DEFAULT_PROVIDER = "gemini"
 DEFAULT_MODEL = "gemini-2.5-pro"
 
-# Resolved from the package rather than the shell's cwd, so running the server from the
-# repo root, projects/backend, or a container workdir behaves the same.
 SYSTEM_PROMPT_PATH = Path(__file__).resolve().parent.parent / "System_Prompt.md"
 
 app = FastAPI()
@@ -34,8 +28,7 @@ default_origins = [
     "https://cs598-project-492002.firebaseapp.com",
 ]
 
-# CORS_ORIGINS extends the defaults (comma-separated) so a developer can serve the
-# frontend from a custom port, host, or DNS name without editing this file.
+# CORS_ORIGINS extends the defaults (comma-separated): docs/reference/configuration.md.
 extra_origins = [
     origin.strip() for origin in os.environ.get("CORS_ORIGINS", "").split(",") if origin.strip()
 ]
@@ -108,7 +101,7 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
             raw = await websocket.receive_text()
 
-            # Handle cancel — stop the current LLM inference
+            # {"type": "cancel"} stops the in-flight inference instead of queueing a new one.
             try:
                 msg = json.loads(raw)
                 if msg.get("type") == "cancel":
@@ -119,7 +112,7 @@ async def websocket_endpoint(websocket: WebSocket):
             except (json.JSONDecodeError, AttributeError):
                 pass
 
-            # Route: probe vs regular query
+            # Route: probe (a question about one node) vs a fresh question.
             try:
                 msg = json.loads(raw)
                 is_probe = msg.get("type") == "probe"
@@ -142,7 +135,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
             messages.append({"role": "user", "content": student_query})
 
-            # Run the LLM call loop in a cancellable task
+            # A task, not an await, so the cancel message can win the race.
             async def run_inference():
                 nonlocal messages
                 kwargs = dict(
@@ -168,6 +161,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     for tool_call in message.tool_calls:
                         node_data = json.loads(tool_call.function.arguments)
 
+                        # A probe must land as an Alternative on the node that asked.
                         if is_probe:
                             node_data["node_type"] = "Alternative"
                             node_data["parent_id"] = parent_id
@@ -190,6 +184,7 @@ async def websocket_endpoint(websocket: WebSocket):
                                 target=str(node_data["id"]),
                             )
 
+                        # 1.2s between nodes, so the graph builds on screen as it is reasoned.
                         await asyncio.sleep(1.2)
                         await websocket.send_json(node_data)
                         print(f"Node sent: {node_data.get('label')} [{node_data.get('node_type')}]")

@@ -1,4 +1,4 @@
-# Adversarial tests — security boundaries: injection, XSS, large payloads, malformed input.
+# Adversarial tests: injection, XSS, large payloads, malformed input.
 
 import json
 from unittest.mock import MagicMock, patch

@@ -1,5 +1,4 @@
-"""Tests for WebSocket functionality — standalone mode LiteLLM integration.
-Uses mocked LiteLLM to avoid real API calls."""
+"""WebSocket tests for standalone mode, with LiteLLM mocked."""
 
 import json
 from unittest.mock import MagicMock, patch

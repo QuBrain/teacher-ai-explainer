@@ -1,4 +1,4 @@
-# Edge case tests — concurrent connections, large graph sequences, and extreme conditions.
+# Edge-case tests: concurrent connections, large graphs, extreme input.
 
 import json
 from unittest.mock import MagicMock, patch

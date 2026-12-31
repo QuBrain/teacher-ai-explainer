@@ -1,5 +1,4 @@
-# FastAPI server that connects Gemini (Vertex AI) to a real-time whiteboard via WebSocket.
-# Receives STEM questions, streams reasoning nodes back as the model generates them.
+# Legacy Vertex AI server; see projects/backend/README.md.
 
 import asyncio
 import json
@@ -13,10 +12,8 @@ from google.genai import types
 
 app = FastAPI()
 
-# Resolved from this file rather than the shell's cwd (see teacher_ai/standalone.py).
 SYSTEM_PROMPT_PATH = Path(__file__).resolve().parent / "System_Prompt.md"
 
-# Allow the Vite dev server and Firebase-hosted frontends to connect
 origins = [
     "http://localhost:5173",
     "https://cs598-project-492002.web.app",
@@ -30,7 +27,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Authenticate with Vertex AI using GCP project/location env vars
 project_id = os.environ.get("GOOGLE_CLOUD_PROJECT")
 location_id = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1")
 
@@ -39,7 +35,6 @@ if project_id and location_id:
 else:
     raise ValueError("GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION must be set")
 
-# Declare the function-calling tool that Gemini uses to add nodes to the graph
 node_tool = types.Tool(
     function_declarations=[
         types.FunctionDeclaration(
@@ -80,8 +75,7 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
             raw = await websocket.receive_text()
 
-            # Determine if this is a probe request (asking for alternative explanation)
-            # or a regular question
+            # Route: probe (a question about one node) vs a fresh question.
             try:
                 msg = json.loads(raw)
                 is_probe = msg.get("type") == "probe"
@@ -102,7 +96,6 @@ async def websocket_endpoint(websocket: WebSocket):
             else:
                 student_query = raw
 
-            # Start a fresh Gemini chat session for each query
             chat = client.chats.create(
                 model='gemini-2.5-pro',
                 config=types.GenerateContentConfig(
@@ -114,8 +107,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
             response = chat.send_message(student_query)
 
-            # Loop through Gemini's function calls, sending each node to the frontend
-            # with a 1.2s delay so the graph builds incrementally
+            # One node at a time, 1.2s apart, so the graph builds on screen as it is reasoned.
             while True:
                 found_tool_call = False
 
@@ -124,7 +116,7 @@ async def websocket_endpoint(websocket: WebSocket):
                         found_tool_call = True
                         node_data = dict(part.function_call.args)
 
-                        # Override probe responses to ensure correct structure
+                        # A probe must land as an Alternative on the node that asked.
                         if is_probe:
                             node_data["node_type"] = "Alternative"
                             node_data["parent_id"] = parent_id
@@ -133,7 +125,7 @@ async def websocket_endpoint(websocket: WebSocket):
                         await websocket.send_json(node_data)
                         print(f"Node sent: {node_data.get('label')} [{node_data.get('node_type')}]")
 
-                        # Tell Gemini the node was rendered so it can continue
+                        # Acknowledging the call lets the model continue reasoning.
                         response = chat.send_message(
                             types.Part.from_function_response(
                                 name="add_reasoning_node",
