@@ -123,19 +123,38 @@ The same idea drives the tools that support it natively, selected by `ci.yml`'s 
 PR. To stop that masking a broken audit, findings are annotated and a scan that could not run
 never reads as a clean one:
 
-- `utils/audit_scan.py <tool> -- <command...>` runs a scanner, echoes its output and turns
-  findings into annotations. The scan name selects a parser from `utils/audit_scans.py`
-  (pure functions from the tool's stdout to annotations, so the policy is testable):
+- `utils/audit_scan.py <scan> -- [command...]` runs a scanner and turns findings into
+  annotations. The scan name (`bandit`, `npm`, `pip-audit`, `trufflehog`) selects the binary
+  and the parser, so the command after `--` is just the tool's own flags. Parsers live in
+  `utils/audit_scans.py` as pure functions, so the severity policy is testable:
   bandit `HIGH→error, MEDIUM→warning, LOW→notice`; npm `critical/high→error,
-  moderate→warning, low/info→notice`; truffleHog findings are errors naming the ref and path.
-- Annotations are capped at 10 with the total stated, because GitHub truncates a step at 10
-  warnings and 10 errors — a truncated list must not look complete.
-- truffleHog's raw JSON is **not** echoed (`echo=False` in `annotate.tool`): it contains the
-  matched credential, and a workflow log on a public repo is public. Its annotation names the
-  file and commit, never the secret.
-- The `pip install --dry-run` gate is fatal on purpose, for the same reason every other scan
-  is wrapped: an unresolvable pin list makes pip-audit fail before it scans anything.
+  moderate→warning, low/info→notice`; pip-audit advisories are aggregated per package
+  (`litellm 1.63.0: 32 known vulnerabilities; upgrade to 1.82.0 or later`) and point at the
+  line of `requirements.txt` holding the pin; truffleHog findings name the ref and path.
+- **The step always exits 0.** Severity is carried by the annotations, so an exit status would
+  be a second, contradictory signal: under `continue-on-error` any non-zero exit makes GitHub
+  post its own untitled "Process completed with exit code N" failure, which looks identical
+  whether a dependency is vulnerable or the scanner is broken. A scanner that cannot be
+  executed still fails loudly (127) with an error annotation.
+- A parser returns `[]` for "read it, found nothing" and `None` for "could not read it". That
+  distinction is why an unreadable report warns instead of passing as clean — the reason the
+  wrong truffleHog went unnoticed for months.
+- truffleHog's raw JSON is **not** echoed (`echo=False`): it contains the matched credential,
+  and a workflow log on a public repo is public.
+- Annotations are capped below GitHub's 10-errors/10-warnings-per-step limit by aggregating,
+  not truncating: npm reports only direct dependencies, because a transitive advisory appears
+  once per path that reaches it.
 - `workflow_dispatch` is enabled for ad-hoc audits.
+
+Verify changes with the annotations API, not the step log — the log looks fine either way:
+
+```sh
+gh api repos/<owner>/<repo>/actions/runs/<run>/jobs --jq '.jobs[0].id'   # then
+gh api repos/<owner>/<repo>/check-runs/<job>/annotations
+```
+
+Annotations with no file land on `.github` in that output. That is GitHub anchoring them to
+the workflow step, not a bug in the annotation.
 
 ### Task runner (any OS)
 ```sh
