@@ -54,7 +54,7 @@ jobs:
         if: always()
         run: |
           python utils/audit_scan.py npm -- \
-            npm audit --json --prefix projects/frontend --audit-level=none
+            audit --json --prefix projects/frontend --audit-level=none
         continue-on-error: true
 
       # `*/tests` excluded nothing — the glob matches a path ending in one component named
@@ -63,7 +63,7 @@ jobs:
         if: always()
         run: |
           python utils/audit_scan.py bandit -- \
-            bandit -r libs projects/backend -x "*/tests/*,/.venv" -f json
+            -r libs projects/backend -x "*/tests/*,/.venv" -f json
         continue-on-error: true
 
       # The PyPI `trufflehog` is the v2 Python tool, not the v3 Go binary: it takes a git URL,
@@ -83,6 +83,6 @@ jobs:
           REF: ${{ github.head_ref || github.ref_name }}
         run: |
           python utils/audit_scan.py trufflehog -- \
-            trufflehog --json --entropy False --regex --max_depth 50 \
+            --json --entropy False --regex --max_depth 50 \
               --branch "$REF" "${{ github.server_url }}/${{ github.repository }}.git"
         continue-on-error: true
