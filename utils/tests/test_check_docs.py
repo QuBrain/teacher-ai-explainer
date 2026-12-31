@@ -106,6 +106,16 @@ def test_document_over_budget_is_reported(tmp_path):
     assert "reading budget" in str(violation)
 
 
+def test_agents_md_is_exempt_from_the_budget(tmp_path):
+    _write(tmp_path / "AGENTS.md", "word " * (check_docs.MAX_WORDS + 1))
+    assert check_docs.check(tmp_path) == []
+
+
+def test_agents_md_still_obeys_the_comment_rules(tmp_path):
+    _write(tmp_path / "AGENTS.md", "# Guide\n\n```\n# one\n# two\n```\n")
+    assert check_docs.check(tmp_path) == []
+
+
 def test_main_points_at_the_offending_file(tmp_path, capsys):
     _write(tmp_path / "docs" / "long.md", "word " * (check_docs.MAX_WORDS + 1))
     assert check_docs.main([str(tmp_path)]) == 1

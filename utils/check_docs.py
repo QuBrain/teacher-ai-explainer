@@ -13,6 +13,8 @@ from pathlib import Path
 import annotate
 
 MAX_WORDS = 2000
+# AGENTS.md is read in fragments, not end to end, so it is outside the budget (utils/README.md).
+BUDGET_EXEMPT = {"AGENTS.md"}
 DOCUMENT_SUFFIXES = {".md"}
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "dist", "build",
              ".pytest_cache", ".ruff_cache", "site-packages", "openspec"}
@@ -144,6 +146,8 @@ def check_budgets(root: Path) -> list[Violation]:
     """A document over the reading budget is split, by Diataxis type or by audience."""
     violations = []
     for path in _files(root, DOCUMENT_SUFFIXES):
+        if path.relative_to(root).as_posix() in BUDGET_EXEMPT:
+            continue
         words = len(path.read_text(encoding="utf-8", errors="replace").split())
         if words > MAX_WORDS:
             relative = path.relative_to(root).as_posix()
@@ -169,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
                            file=problem.file, line=problem.line)
         print("\nSee AGENTS.md -> Documentation for the rules these check.")
         return 1
-    print(f"Documentation OK: one-line comments, every document under {MAX_WORDS} words")
+    print(f"Documentation OK: one-line comments, every checked document under {MAX_WORDS} words")
     annotate.notice("documentation rules hold")
     return 0
 
