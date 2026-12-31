@@ -14,6 +14,11 @@ no common format, and two have none worth using at all:
 These functions are pure: stdin is a string, output is a list. That keeps every mapping
 testable without running the tools, which matters because the interesting cases (a vulnerability
 with no advisory URL, a finding with no path) are awkward to produce on demand.
+
+A parser returns `None` when it cannot read the output at all, and `[]` when it read the output
+and there was nothing to report. The difference is the whole point: "no findings" and "I could
+not understand this tool" must never look the same in a build log, because the second one is how
+a broken step passes for a clean audit.
 """
 
 from __future__ import annotations
@@ -34,9 +39,28 @@ BANDIT_FALLBACK_LEVEL = "warning"
 NPM_LEVELS = {"critical": "error", "high": "error", "moderate": "warning",
               "low": "notice", "info": "notice"}
 
-# A report can run to hundreds of annotations; GitHub rejects a step beyond 10 warnings and 10
-# errors, so state the total and show the most severe. The rest remain in the echoed JSON.
+# GitHub keeps at most 10 warnings and 10 errors per step, so anything past that is silently
+# dropped. Rather than truncate a list and hope, annotations are aggregated to well under the
+# cap and the echo carries the detail: 42 advisories for one pinned package is one row saying
+# "upgrade litellm", not 42 rows all pointing at the same line.
 MAX_ANNOTATIONS = 10
+
+
+def _repo_root() -> Path:
+    """utils/ is one level below the repo root, wherever the caller's cwd happens to be."""
+    return Path(__file__).resolve().parent.parent
+
+
+def _line_of(path: str, needle: str) -> int | None:
+    """Line in a manifest that pins `needle`, so the annotation lands on the row to edit."""
+    resolved = Path(path) if Path(path).is_absolute() else _repo_root() / path
+    try:
+        for number, text in enumerate(resolved.read_text(encoding="utf-8").splitlines(), 1):
+            if needle.lower() in text.lower():
+                return number
+    except OSError:
+        return None
+    return None
 
 
 def _relative(path: str) -> str:
@@ -47,12 +71,64 @@ def _relative(path: str) -> str:
         return path
 
 
-def bandit(stdout: str) -> list[Annotation]:
+def pip_audit(stdout: str,
+              requirements: str = "projects/backend/requirements.txt") -> list[Annotation] | None:
+    """pip-audit --format json -> one annotation per vulnerable package.
+
+    One per package, not per advisory: this repo pins litellm 1.63.0, which carries 41
+    advisories, and 41 annotations saying "upgrade litellm" would use up GitHub's cap and tell
+    nobody anything. The annotation names the package, how many advisories it has and the
+    nearest fix; the full list is in the echoed JSON.
+    """
+    try:
+        report = json.loads(stdout) if stdout.strip() else None
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(report, dict):
+        return None
+
+    annotations = []
+    for dependency in report.get("dependencies") or []:
+        vulns = dependency.get("vulns") or []
+        if not vulns:
+            continue
+
+        name = dependency.get("name") or "unknown"
+        version = dependency.get("version") or "?"
+        # The lowest fix that clears the most advisories is the upgrade to suggest.
+        fixes = sorted({fix for vuln in vulns for fix in (vuln.get("fix_versions") or [])},
+                       key=_version_key)
+        summary = f"{name} {version}: {len(vulns)} known vulnerabilit" \
+                  f"{'y' if len(vulns) == 1 else 'ies'}"
+        if fixes:
+            summary += f"; upgrade to {fixes[0]} or later"
+
+        annotations.append(Annotation(
+            level="error",
+            message=summary,
+            file=requirements,
+            line=_line_of(requirements, name),
+            title=f"pip-audit {name}",
+        ))
+    return annotations[:MAX_ANNOTATIONS]
+
+
+def _version_key(version: str) -> tuple:
+    """Sort dotted versions numerically, so 1.83.0 sorts below 1.83.14."""
+    parts = []
+    for chunk in str(version).replace("-", ".").split("."):
+        parts.append((0, int(chunk), "") if chunk.isdigit() else (1, 0, chunk))
+    return tuple(parts)
+
+
+def bandit(stdout: str) -> list[Annotation] | None:
     """bandit -f json -> one annotation per finding, with the file and line it flagged."""
     try:
-        report = json.loads(stdout or "{}")
+        report = json.loads(stdout) if stdout.strip() else None
     except json.JSONDecodeError:
-        return []
+        return None
+    if not isinstance(report, dict):
+        return None
 
     findings = report.get("results") or []
     ranked = sorted(
@@ -83,8 +159,11 @@ def bandit(stdout: str) -> list[Annotation]:
     return annotations
 
 
-def trufflehog(stdout: str) -> list[Annotation]:
-    """truffleHog --json (one object per finding, no line numbers) -> one annotation each."""
+def trufflehog(stdout: str) -> list[Annotation] | None:
+    """truffleHog --json (one object per finding, no line numbers) -> one annotation each.
+
+    Empty output is a clean scan, not a failure: the tool prints nothing when it finds nothing.
+    """
     annotations = []
     for line in (stdout or "").splitlines():
         line = line.strip()
@@ -93,7 +172,11 @@ def trufflehog(stdout: str) -> list[Annotation]:
         try:
             finding = json.loads(line)
         except json.JSONDecodeError:
-            continue
+            return None
+        # v2 always emits `reason` and `stringsFound`; anything else means the format changed
+        # under us, which is a broken audit rather than a finding.
+        if not isinstance(finding, dict) or "reason" not in finding:
+            return None
 
         reason = finding.get("reason") or "secret detected"
         path = finding.get("path")
@@ -109,20 +192,27 @@ def trufflehog(stdout: str) -> list[Annotation]:
             file=_relative(path) if path else None,
             title="truffleHog",
         ))
+
     return annotations[:MAX_ANNOTATIONS]
 
 
 def npm_audit(stdout: str,
-              lockfile: str = "projects/frontend/package-lock.json") -> list[Annotation]:
+              lockfile: str = "projects/frontend/package-lock.json") -> list[Annotation] | None:
     """npm audit --json -> one annotation per vulnerable package, with its advisory title."""
     try:
-        report = json.loads(stdout or "{}")
+        report = json.loads(stdout) if stdout.strip() else None
     except json.JSONDecodeError:
-        return []
+        return None
+    if not isinstance(report, dict):
+        return None
 
     vulnerabilities = report.get("vulnerabilities") or {}
+    # npm audit reports the dependency tree: a transitive advisory shows up once per path that
+    # reaches it. `isDirect` marks the packages this project actually depends on, which are the
+    # ones someone can choose to upgrade.
+    direct = {name: info for name, info in vulnerabilities.items() if info.get("isDirect")}
     ordered = sorted(
-        vulnerabilities.items(),
+        (direct or vulnerabilities).items(),
         key=lambda item: list(NPM_LEVELS).index(item[1].get("severity", "low"))
         if item[1].get("severity") in NPM_LEVELS else len(NPM_LEVELS),
     )

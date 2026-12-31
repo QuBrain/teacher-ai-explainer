@@ -169,6 +169,10 @@ def tool(argv: Sequence[str], *, title: str,
         sys.stderr.flush()
     if echo and completed.stdout:
         sys.stdout.write(completed.stdout)
+        # GitHub only parses a command that starts a line, and tools like bandit emit JSON with
+        # no trailing newline, which would glue the first annotation onto the last '}'.
+        if not completed.stdout.endswith("\n"):
+            sys.stdout.write("\n")
         sys.stdout.flush()
 
     for annotation in parse(completed.stdout):

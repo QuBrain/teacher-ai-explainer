@@ -19,13 +19,14 @@ import audit_scans
 PARSERS = {
     "bandit": audit_scans.bandit,
     "npm": audit_scans.npm_audit,
+    "pip-audit": audit_scans.pip_audit,
     "trufflehog": audit_scans.trufflehog,
 }
 
 # truffleHog's JSON contains the matched credential verbatim. Echoing it would publish the
 # secret in a log on a public repo, so its raw output is suppressed; bandit and npm describe
 # findings without reproducing anything sensitive and stay readable in the log.
-ECHO = {"bandit": True, "npm": True, "trufflehog": False}
+ECHO = {"bandit": True, "npm": True, "pip-audit": True, "trufflehog": False}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -42,7 +43,24 @@ def main(argv: list[str] | None = None) -> int:
         print("audit_scan.py: no command given after --", file=sys.stderr)
         return 2
 
-    return annotate.tool(args, title=name, parse=PARSERS[name], echo=ECHO[name])
+    parser = PARSERS[name]
+    outcome = {}
+
+    def parse(stdout: str):
+        outcome["findings"] = parser(stdout)
+        return outcome["findings"] or []
+
+    status = annotate.tool(args, title=name, parse=parse, echo=ECHO[name])
+    findings = outcome.get("findings")
+
+    if findings is None:
+        # The tool ran but its output could not be read. That is a broken audit, and it must
+        # not pass for a clean one — this is exactly how the wrong trufflehog went unnoticed.
+        annotate.warning(f"{name}: could not parse the report (exit {status}); "
+                         "the scan may not have run", title=name)
+    elif not findings:
+        annotate.notice(f"{name}: no findings", title=name)
+    return status
 
 
 if __name__ == "__main__":

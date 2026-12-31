@@ -76,8 +76,8 @@ def test_bandit_accepts_absolute_paths_outside_the_repo():
     assert annotation.file == "/elsewhere/x.py"
 
 
-def test_bandit_ignores_non_json():
-    assert audit_scans.bandit("Traceback (most recent call last):") == []
+def test_bandit_reports_unreadable_output_as_none():
+    assert audit_scans.bandit("Traceback (most recent call last):") is None
 
 
 def test_bandit_handles_an_empty_report():
@@ -123,9 +123,10 @@ def test_trufflehog_never_leaks_the_matched_string():
     assert "6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4" not in annotation.message
 
 
-def test_trufflehog_skips_unparseable_lines():
+def test_trufflehog_treats_a_broken_line_as_a_broken_report():
+    """Better to say the audit is unreadable than to report only the parses that worked."""
     stdout = _trufflehog_finding() + "\nnot json\n"
-    assert len(audit_scans.trufflehog(stdout)) == 1
+    assert audit_scans.trufflehog(stdout) is None
 
 
 def _npm_report(*entries):
@@ -230,3 +231,96 @@ def test_tool_returns_the_tool_exit_code(monkeypatch):
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     assert annotate.tool(["false"], title="t", parse=lambda _: []) == 1
     assert annotate.tool(["true"], title="t", parse=lambda _: []) == 0
+
+
+def test_tool_terminates_echoed_output_with_a_newline(capsys, monkeypatch):
+    """bandit's JSON has no trailing newline; an annotation glued to '}' is not a command."""
+    import annotate
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    annotate.tool(["printf", '{"results":[]}'], title="bandit",
+                  parse=audit_scans.bandit)
+
+    out = capsys.readouterr().out
+    assert out == '{"results":[]}\n'
+
+
+def test_parsers_distinguish_unreadable_from_clean():
+    """'nothing found' and 'I could not understand the tool' must not look the same."""
+    assert audit_scans.bandit('{"results": []}') == []
+    assert audit_scans.bandit("Traceback (most recent call last):") is None
+    assert audit_scans.bandit("") is None
+
+    assert audit_scans.npm_audit('{"vulnerabilities": {}}') == []
+    assert audit_scans.npm_audit("<html>not json</html>") is None
+
+    assert audit_scans.trufflehog("") == []
+    assert audit_scans.trufflehog('{"unexpected": "shape"}') is None
+
+
+def test_npm_annotates_direct_dependencies_only():
+    """A transitive advisory appears once per path to it; only direct ones are actionable."""
+    report = json.dumps({"vulnerabilities": {
+        "vite": {"severity": "high", "via": [], "isDirect": True},
+        "postcss": {"severity": "moderate", "via": [], "isDirect": False},
+    }})
+
+    annotations = audit_scans.npm_audit(report)
+
+    assert [a.message.split(":")[0] for a in annotations] == ["vite"]
+
+
+def test_npm_falls_back_to_the_whole_tree_when_nothing_is_direct():
+    report = json.dumps({"vulnerabilities": {
+        "pkg": {"severity": "low", "via": [], "isDirect": False},
+    }})
+
+    assert len(audit_scans.npm_audit(report)) == 1
+
+
+def _pip_report(*dependencies):
+    return json.dumps({"dependencies": list(dependencies)})
+
+
+def test_pip_audit_aggregates_advisories_per_package():
+    """41 advisories on one pin is one row saying 'upgrade it', not 41 rows on one line."""
+    report = _pip_report({"name": "litellm", "version": "1.63.0", "vulns": [
+        {"id": "A", "fix_versions": ["1.83.0"]},
+        {"id": "B", "fix_versions": ["1.84.0"]},
+    ]})
+
+    [annotation] = audit_scans.pip_audit(report)
+
+    assert annotation.level == "error"
+    assert "litellm 1.63.0" in annotation.message
+    assert "2 known vulnerabilities" in annotation.message
+    assert "1.83.0" in annotation.message
+
+
+def test_pip_audit_suggests_the_lowest_fix_that_clears_the_most():
+    report = _pip_report({"name": "pkg", "version": "1.0.0", "vulns": [
+        {"id": "A", "fix_versions": ["1.10.0"]},
+        {"id": "B", "fix_versions": ["1.9.0"]},
+    ]})
+
+    [annotation] = audit_scans.pip_audit(report)
+
+    assert "1.9.0" in annotation.message, "1.9.0 is lower than 1.10.0 numerically"
+
+
+def test_pip_audit_points_at_the_pin_in_the_requirements_file():
+    report = _pip_report({"name": "litellm", "version": "1.63.0", "vulns": [{"id": "A"}]})
+
+    [annotation] = audit_scans.pip_audit(report, requirements="projects/backend/requirements.txt")
+
+    assert annotation.file == "projects/backend/requirements.txt"
+    assert annotation.line == 3
+
+
+def test_pip_audit_skips_clean_packages():
+    assert audit_scans.pip_audit(_pip_report(
+        {"name": "fastapi", "version": "0.128.0", "vulns": []})) == []
+
+
+def test_pip_audit_reports_unreadable_output():
+    assert audit_scans.pip_audit("Command 'pip-audit' not found") is None

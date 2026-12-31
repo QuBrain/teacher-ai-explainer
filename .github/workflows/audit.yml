@@ -38,30 +38,27 @@ jobs:
       - name: Backend pin list is index-resolvable
         run: pip install --dry-run --quiet -r projects/backend/requirements.txt
 
-      # `continue-on-error` keeps this job off the PR gate, which is deliberate — but a scan
-      # that could not run is not a scan that found nothing. Warn instead of passing silently.
+      # Every scan runs through utils/audit_scan.py so findings become annotations. The steps
+      # below are deliberately cwd-free (pass --prefix rather than working-directory) —
+      # `../utils/audit_scan.py` from projects/frontend does not exist and silently killed the
+      # npm step on the first attempt.
       - name: pip-audit (backend pin list)
         if: always()
-        run: |
-          status=0
-          pip-audit -r projects/backend/requirements.txt || status=$?
-          if [ "$status" -ne 0 ]; then
-            echo "::warning title=pip-audit::scan exited $status — findings, or a pin list that cannot be resolved"
-          fi
+        run: python utils/audit_scan.py pip-audit -- -r projects/backend/requirements.txt
         continue-on-error: true
 
-      # `continue-on-error` keeps this job off the PR gate, which is deliberate — but a scan
-      # that could not run is not a scan that found nothing, so the wrapper always annotates.
+      # npm audit reports its dependency *tree*: 30 packages flagged here are 30 rows saying
+      # the same thing, and 10 errors is GitHub's per-step cap. Only the direct vulnerabilities
+      # (depth 0) are annotated, so the annotations are the handful someone can act on.
       - name: npm audit (frontend)
         if: always()
         run: |
-          python ../utils/audit_scan.py npm -- \
-            npm audit --json \
-            --prefix ../projects/frontend
+          python utils/audit_scan.py npm -- \
+            npm audit --json --prefix projects/frontend --audit-level=none
         continue-on-error: true
 
-      # `*/tests` excludes a path ending in a single component named `tests`, not the tree
-      # beneath it, so it matched nothing here. `*/tests/*` is what actually skips test files.
+      # `*/tests` excluded nothing — the glob matches a path ending in one component named
+      # `tests`, not the tree beneath it — so 49 of 50 findings were assertions in test files.
       - name: bandit (Python SAST)
         if: always()
         run: |
