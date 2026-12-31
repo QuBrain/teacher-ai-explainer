@@ -1,4 +1,4 @@
-// Layout helper using dagre for a left-to-right, non-overlapping tree.
+// dagre layout for a left-to-right, non-overlapping tree.
 import dagre from "dagre";
 import type { Edge, Node } from "@xyflow/react";
 
@@ -42,13 +42,7 @@ export function getGraphExtent(nodes: Node[]): [[number, number], [number, numbe
   ];
 }
 
-/**
- * Compute collision-free positions for ReactFlow nodes using dagre.
- *
- * Falls back to sensible default dimensions for nodes that have not been
- * measured yet. After ReactFlow has rendered nodes once, callers should pass
- * `node.measured.width / height` so the layout uses true rendered sizes.
- */
+/** Compute collision-free positions, falling back to default sizes for unmeasured nodes. */
 export function getLayoutedElements<T extends Record<string, unknown>>(
   nodes: Node<T>[],
   edges: Edge[],

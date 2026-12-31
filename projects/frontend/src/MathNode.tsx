@@ -1,13 +1,10 @@
-// Custom ReactFlow node that renders reasoning steps with KaTeX math.
-// Displays a color-coded card with the node type, label, LaTeX content,
-// and a probe button to ask for alternative explanations.
+// A reasoning step as a colour-coded card, with KaTeX math and the probe button.
 import "katex/dist/katex.min.css";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import ReactMarkdown from "react-markdown";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 
-// Data shape expected by this custom node type
 export interface MathNodeData {
   label: string;
   math: string;
@@ -18,7 +15,6 @@ export interface MathNodeData {
 
 export type MathNodeType = Node<MathNodeData, "mathNode">;
 
-// Color scheme for each node type
 const typeStyles: Record<string, { border: string; bg: string }> = {
   "Given": { border: "#94a3b8", bg: "#f8fafc" },
   "Self-Correction": { border: "#ef4444", bg: "#fef2f2" },
@@ -42,10 +38,10 @@ const MathNode = ({ id, data }: NodeProps<MathNodeType>) => {
       color: "#1e293b",
       position: "relative",
     }}>
-      {/* Left handle — incoming edge from parent node */}
+      {/* Left handle: the incoming edge from the parent node. */}
       <Handle type="target" position={Position.Left} style={{ background: "#94a3b8" }} />
 
-      {/* Header row: node type badge + label */}
+      {/* Header row: node type badge and label. */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
         <span style={{ fontSize: "10px", fontWeight: "900", textTransform: "uppercase", color: "#64748b" }}>
           {data.type}
@@ -53,7 +49,7 @@ const MathNode = ({ id, data }: NodeProps<MathNodeType>) => {
         <span style={{ fontSize: "10px", color: "#94a3b8" }}>{data.label}</span>
       </div>
 
-      {/* LaTeX math content rendered via KaTeX */}
+      {/* LaTeX content, rendered by KaTeX. */}
       <div style={{ background: "white", padding: "12px", borderRadius: "6px", border: "1px solid #e2e8f0", overflowX: "auto" }}>
         <ReactMarkdown
           remarkPlugins={[remarkMath]}
@@ -68,7 +64,7 @@ const MathNode = ({ id, data }: NodeProps<MathNodeType>) => {
         </ReactMarkdown>
       </div>
 
-      {/* Probe button — asks the AI for an alternative explanation of this step */}
+      {/* Probe button: ask for an alternative explanation of this step. */}
       {data.onProbe && (
         <button
           onClick={() => data.onProbe!(id, data.math)}
@@ -97,7 +93,7 @@ const MathNode = ({ id, data }: NodeProps<MathNodeType>) => {
         </button>
       )}
 
-      {/* Right handle — outgoing edge to child nodes */}
+      {/* Right handle: the outgoing edge to child nodes. */}
       <Handle type="source" position={Position.Right} style={{ background: "#94a3b8" }} />
     </div>
   );

@@ -1,6 +1,5 @@
-// Shared type definitions for the reasoning graph protocol between frontend and backend
+// The reasoning-graph protocol shared with the backend.
 
-// The seven node types the AI can create
 export type NodeType =
   | "Given"
   | "Objective"
@@ -10,7 +9,6 @@ export type NodeType =
   | "Alternative"
   | "Final Answer";
 
-// A node received from the backend WebSocket
 export interface ReasoningNode {
   id: string;
   label: string;
@@ -19,14 +17,12 @@ export interface ReasoningNode {
   parent_id?: string;
 }
 
-// Message sent when the user clicks the probe (?) button on a node
 export interface ProbeMessage {
   type: "probe";
   parent_id: string;
   content: string;
 }
 
-// An entry in the conversation history sidebar
 export interface HistoryEntry {
   text: string;
   id: number;

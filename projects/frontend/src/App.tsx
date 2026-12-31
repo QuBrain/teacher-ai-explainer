@@ -1,5 +1,4 @@
-// Main application component — manages the ReactFlow graph, WebSocket connection,
-// tree-based layout, conversation history, and user input.
+// The whiteboard: ReactFlow graph, WebSocket client, dagre layout, history and input.
 import { useEffect, useState, useRef } from "react";
 import {
   ReactFlow,
@@ -109,7 +108,7 @@ function FlowBoard() {
 
     setTranslateExtent(getGraphExtent(layouted));
     fitView({ padding: 0.2, duration: 800 });
-    // Only re-run when the count of nodes/edges changes, not every position update.
+    // Count changes only, not every position update, hence the lint exemption.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodesInitialized, nodes.length, edges.length, setNodes, fitView]);
 
