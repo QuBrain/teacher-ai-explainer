@@ -1,8 +1,4 @@
-"""Tests for requirements generation.
-
-The audit is only as good as the file it scans: a workspace dependency left in requirements.txt
-makes `pip-audit -r` fail, and behind `continue-on-error` that failure looks like a pass.
-"""
+"""Tests for the pin list: a path dependency left in it makes pip-audit fail before it scans."""
 
 import textwrap
 from pathlib import Path

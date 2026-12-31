@@ -1,8 +1,4 @@
-# Single Ruff configuration for every Python unit in the repo.
-#
-# Ruff discovers the nearest ruff.toml/pyproject.toml walking up from each linted file, so
-# `ruff check` run inside libs/**, projects/backend, or utils/ all land on this file. Per-unit
-# pyproject.toml files deliberately do not define [tool.ruff] — one place to change the rules.
+# One Ruff configuration for every Python unit; units do not define [tool.ruff].
 line-length = 100
 target-version = "py311"
 

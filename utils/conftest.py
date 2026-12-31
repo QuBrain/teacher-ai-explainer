@@ -1,5 +1,4 @@
-"""Present so pytest puts utils/ (the repo root dir) on sys.path, which lets the tests
-import check_layout and sync_requirements as modules rather than by file path."""
+"""Put utils/ on sys.path so tests import its scripts as modules."""
 
 import sys
 from pathlib import Path

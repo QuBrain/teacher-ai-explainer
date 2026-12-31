@@ -1,6 +1,4 @@
-# Repo maintenance tooling: neither a package nor a library, so it publishes nothing and is
-# installed by nobody. It still gets a lock file and a test suite so CI can run it the same
-# way as every other unit.
+# Repo maintenance tooling: publishes nothing, but is locked and tested like every other unit.
 [project]
 name = "repo-utils"
 version = "0.1.0"

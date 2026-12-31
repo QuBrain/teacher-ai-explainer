@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Devcontainer setup: install the pinned toolchain, then project dependencies.
-# Idempotent — safe to re-run after a rebuild.
+# Installs the pinned toolchain, then syncs every unit. Idempotent.
 set -euo pipefail
 
 JUST_VERSION="1.59.0"
@@ -25,6 +24,5 @@ install_just() {
 install_uv
 install_just
 
-# `just install` syncs every unit from its own lock file: one uv environment per Python
-# unit (libs/teacher_ai_core, projects/backend, utils) plus npm ci for projects/frontend.
+# One uv environment per Python unit plus npm ci for the frontend; see justfile recipes.
 just install

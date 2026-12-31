@@ -1,26 +1,4 @@
-"""Turn the audit tools' machine-readable output into annotations.
-
-Each adapter parses a tool's JSON on stdout and returns `annotate.Annotation`s. The tools have
-no common format, and two have none worth using at all:
-
-- bandit can emit workflow commands directly (`-f custom --msg-template`), but it has no notion
-  of mapping severity onto annotation level and its template cannot emit a comma inside the
-  file property, so the mapping lives here instead.
-- truffleHog v3 emits one JSON object per *finding* on stdout and journals the scan itself as
-  JSON on stderr. The finding carries the file, line and commit under `SourceMetadata`, which
-  is exactly what an annotation needs — and the matched credential under `Raw`/`SecretParts`,
-  which must never be printed.
-- npm audit is a report tree keyed by package, with advisories nested under `via`.
-
-These functions are pure: stdin is a string, output is a list. That keeps every mapping
-testable without running the tools, which matters because the interesting cases (a vulnerability
-with no advisory URL, a finding with no path) are awkward to produce on demand.
-
-A parser returns `None` when it cannot read the output at all, and `[]` when it read the output
-and there was nothing to report. The difference is the whole point: "no findings" and "I could
-not understand this tool" must never look the same in a build log, because the second one is how
-a broken step passes for a clean audit.
-"""
+"""Pure functions that turn each audit tool's JSON into annotations (policy: utils/README.md)."""
 
 from __future__ import annotations
 
@@ -29,32 +7,17 @@ from pathlib import Path
 
 from annotate import Annotation
 
-# bandit's severity is its own scale; the mapping is a policy decision, not a translation.
-# LOW stays a notice rather than being dropped: "assert used" is fine in tests and noise in a
-# library, and a human should be able to see it and decide.
+# Severity policy per tool; see docs/reference/annotations.md.
 BANDIT_LEVELS = {"HIGH": "error", "MEDIUM": "warning", "LOW": "notice"}
 BANDIT_FALLBACK_LEVEL = "warning"
 
-# npm audit severity: info/low are not actionable in a dependency tree and would bury the real
-# ones, so they degrade to notices instead of warnings.
 NPM_LEVELS = {"critical": "error", "high": "error", "moderate": "warning",
               "low": "notice", "info": "notice"}
 
-# GitHub keeps at most 10 warnings and 10 errors per step, so anything past that is silently
-# dropped. Rather than truncate a list and hope, annotations are aggregated to well under the
-# cap and the echo carries the detail: 42 advisories for one pinned package is one row saying
-# "upgrade litellm", not 42 rows all pointing at the same line.
 MAX_ANNOTATIONS = 10
 
-# truffleHog keeps its own, smaller cap: every finding is a warning, so a step that also posts
-# the summary warning must stay inside GitHub's 10-warnings-per-step limit or GitHub drops
-# whatever comes after. Nine findings plus one summary is the whole allowance.
 TRUFFLEHOG_MAX_ANNOTATIONS = 9
 
-# A secret in git history is a warning, not an error: `continue-on-error` means neither level
-# fails the build, and an error that never fails anything trains people to ignore errors. It is
-# still the loudest level this repo gives a non-blocking scan, which is right — a committed key
-# is the one finding that cannot be fixed by editing a manifest.
 TRUFFLEHOG_LEVEL = "warning"
 
 
@@ -85,13 +48,7 @@ def _relative(path: str) -> str:
 
 def pip_audit(stdout: str,
               requirements: str = "projects/backend/requirements.txt") -> list[Annotation] | None:
-    """pip-audit --format json -> one annotation per vulnerable package.
-
-    One per package, not per advisory: this repo pins litellm 1.63.0, which carries 41
-    advisories, and 41 annotations saying "upgrade litellm" would use up GitHub's cap and tell
-    nobody anything. The annotation names the package, how many advisories it has and the
-    nearest fix; the full list is in the echoed JSON.
-    """
+    """pip-audit --format json -> one annotation per package, not per advisory."""
     try:
         report = json.loads(stdout) if stdout.strip() else None
     except json.JSONDecodeError:
@@ -172,15 +129,7 @@ def bandit(stdout: str) -> list[Annotation] | None:
 
 
 def trufflehog(stdout: str) -> list[Annotation] | None:
-    """truffleHog v3 `--json` -> one annotation on the line that holds the secret.
-
-    v3 prints one JSON object per finding and journals the scan itself on stderr, which is why
-    stdout is empty on a clean run rather than absent of a marker.
-
-    The matched credential is in `Raw`, `RawV2` and `SecretParts`, and none of it is read: a
-    workflow log on a public repo is public, so the message names the detector and the place.
-    `Redacted` is not used either — for several detectors it is the secret unchanged.
-    """
+    """truffleHog v3 `--json` -> one annotation per finding, on its line, never the secret."""
     unverified, confirmed = [], []
     for line in (stdout or "").splitlines():
         line = line.strip()
@@ -193,9 +142,7 @@ def trufflehog(stdout: str) -> list[Annotation] | None:
         if not isinstance(finding, dict):
             return None
         source = _source_block(finding)
-        # v3 nests the location under SourceMetadata; v2 (the wrong tool) put `reason` and
-        # `stringsFound` at the top level. No source block means this is not output we can
-        # place, and guessing would turn a broken audit into a confident one.
+        # No v3 source block means this is not output we can place; guessing is not allowed.
         if not source and "DetectorName" not in finding:
             return None
 
@@ -206,9 +153,7 @@ def trufflehog(stdout: str) -> list[Annotation] | None:
         commit = source.get("commit")
         commit = commit[:12] if isinstance(commit, str) else ""
 
-        # The message keeps the line the finding was reported at even when the annotation
-        # cannot use it: "leak.py:900" plus the commit is how someone finds a secret that has
-        # since been deleted, and that is the finding worth acting on.
+        # The message keeps the reported line even where the annotation cannot: deleted files count.
         parts = [f"{_detector(finding)} secret", _verification(finding)]
         if path:
             parts.append(f"{path}:{reported}" if reported else path)
@@ -228,8 +173,7 @@ def trufflehog(stdout: str) -> list[Annotation] | None:
         )
         (confirmed if finding.get("Verified") is True else unverified).append(annotation)
 
-    # A confirmed live credential outranks a pattern match, so it is the one that keeps its
-    # annotation when there are more findings than GitHub will render.
+    # Verified findings outrank pattern matches when the cap forces some to be dropped.
     ranked = [*confirmed, *unverified]
     if len(ranked) > TRUFFLEHOG_MAX_ANNOTATIONS:
         remaining = len(ranked) - TRUFFLEHOG_MAX_ANNOTATIONS
@@ -265,12 +209,7 @@ def _detector(finding: dict) -> str:
 
 
 def _verification(finding: dict) -> str:
-    """Say whether anyone confirmed the credential, so the message cannot overstate it.
-
-    This repo runs with verification off — a candidate secret must not leave the runner — so
-    every finding is pattern-matched. Stating that is the difference between "there is a live
-    key in the repo" and "this text looks like a key".
-    """
+    """Say whether anyone confirmed the credential, so the message cannot overstate it."""
     if finding.get("Verified") is True:
         return "verified live by the provider"
     error = finding.get("VerificationError")
@@ -287,13 +226,7 @@ def _rotation_guide(finding: dict) -> str:
 
 
 def _anchor(path: str | None, line: int | None) -> tuple[str | None, int | None]:
-    """Anchor to a file and line only where that line exists in the checkout.
-
-    A history scan reports where the secret was, which is not necessarily where that file is
-    now: the line may have moved or the file may be gone. An annotation pointing at unrelated
-    code is worse than a message that only names the commit, and GitHub drops one that points
-    past the end of a file.
-    """
+    """Anchor only to a line that exists in the checkout; the file may be gone or have moved."""
     if not path:
         return None, None
     resolved = Path(path) if Path(path).is_absolute() else Path.cwd() / path
@@ -317,9 +250,7 @@ def npm_audit(stdout: str,
         return None
 
     vulnerabilities = report.get("vulnerabilities") or {}
-    # npm audit reports the dependency tree: a transitive advisory shows up once per path that
-    # reaches it. `isDirect` marks the packages this project actually depends on, which are the
-    # ones someone can choose to upgrade.
+    # `isDirect` marks the packages someone can choose to upgrade; the rest are paths to them.
     direct = {name: info for name, info in vulnerabilities.items() if info.get("isDirect")}
     ordered = sorted(
         (direct or vulnerabilities).items(),
@@ -344,9 +275,7 @@ def npm_audit(stdout: str,
             level=NPM_LEVELS.get(info.get("severity"), "warning"),
             message=f"{name}: {detail}{suffix}",
             file=lockfile,
-            # A package with no line is anchored to the top of the file, which reads as "the
-            # lockfile is wrong" rather than "this entry is". Each installed package has a
-            # `"node_modules/<name>": {` entry, so point at that.
+            # Each installed package has a `"node_modules/<name>": {` entry, so point at that.
             line=_line_of(lockfile, f'"node_modules/{name}":'),
             title=f"npm audit ({info.get('severity', 'unknown')})",
         ))

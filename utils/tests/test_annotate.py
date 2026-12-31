@@ -1,9 +1,4 @@
-"""Tests for the annotation plugin.
-
-The contract that matters: nothing is printed unless GitHub's runner is executing us, and when
-it is, the output is exactly the workflow-command syntax GitHub parses. Anything else either
-litters a developer's terminal or produces annotations GitHub silently ignores.
-"""
+"""Tests for the annotation plugin: silent off GitHub, exact workflow-command syntax on it."""
 
 import annotate
 import pytest

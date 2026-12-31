@@ -1,9 +1,4 @@
-"""Tests for the audit-tool output parsers.
-
-The parsers are the only place tool-specific knowledge lives, so each one is pinned against
-the real shape of its tool's output — captured from bandit 1.9.4, trufflehog 2.2.1 and
-npm audit, not invented.
-"""
+"""Tests for the audit parsers, pinned against captured bandit, truffleHog and npm output."""
 
 import json
 
@@ -86,13 +81,7 @@ def test_bandit_handles_an_empty_report():
 
 def _trufflehog_finding(file="libs/core/leak.py", line=3,
                         commit="d99e82dc763e0aaaa489930dfa3a2f20585cd0ec", **overrides):
-    """One finding as truffleHog v3.101.0 prints it, with the secret fields kept realistic.
-
-    The `Raw`/`RawV2`/`SecretParts` values are what must never reach an annotation, so they are
-    present in every fixture rather than only in the test that checks for them. They are AWS's
-    documented example pair, which is the one placeholder shape v3.101.0 does not itself report
-    — a merely plausible-looking key is a permanent finding in this repo's own audit.
-    """
+    """One finding as truffleHog v3.101.0 prints it; the secret is AWS's documented example key."""
     finding = {
         "SourceMetadata": {"Data": {"Git": {
             "commit": commit,
@@ -199,8 +188,7 @@ def test_trufflehog_anchors_a_history_finding_to_the_commit_not_a_stale_line(tmp
 
 
 def test_trufflehog_survives_a_deleted_file(tmp_path, monkeypatch):
-    """The committing repo is not the checkout: a secret can be gone from disk and live in
-    history, which is precisely the case worth reporting."""
+    """A secret can be gone from disk and live in history, which is the case worth reporting."""
     monkeypatch.chdir(tmp_path)
 
     [annotation] = audit_scans.trufflehog(_trufflehog_finding(file="gone.py", line=1))
@@ -256,8 +244,7 @@ def test_trufflehog_treats_a_broken_line_as_a_broken_report():
 
 
 def test_trufflehog_rejects_v2_output():
-    """The v2 tool's shape has no location; reading it as v3 would report a finding we cannot
-    place, which is how the wrong binary went unnoticed for months."""
+    """v2's shape has no location, which is how the wrong binary went unnoticed for months."""
     v2 = json.dumps({"path": "x.py", "reason": "High Entropy", "stringsFound": ["abc"]})
     assert audit_scans.trufflehog(v2) is None
 
@@ -476,8 +463,7 @@ def test_npm_points_at_the_lockfile_entry_for_the_package():
 
 
 def _stub_scan(monkeypatch, *, stdout="", exit_code=0, clean_exit=(0, 183), echo=False):
-    """Register a scan whose tool is a shell one-liner, so the runner is testable without
-    the real binary and without depending on what a real scanner would find today."""
+    """Register a scan whose tool is a shell one-liner, so the runner needs no real binary."""
     import audit_scan
 
     script = f"import sys; sys.stdout.write({stdout!r}); sys.exit({exit_code})"
@@ -497,8 +483,7 @@ def _run(monkeypatch, capsys, argv, *, github="true"):
 
 
 def test_a_scan_that_did_not_complete_is_not_a_clean_scan(monkeypatch, capsys):
-    """truffleHog prints an empty report, logs "unable to resolve ref" to stderr and exits 1
-    when it cannot scan. "No findings" would make that a green check on a scan of nothing."""
+    """An empty report from a scan that exited 1 is a scan of nothing, not a clean repo."""
     argv = _stub_scan(monkeypatch, stdout="", exit_code=1)
 
     rc, out = _run(monkeypatch, capsys, argv)
@@ -532,8 +517,7 @@ def test_trufflehog_exit_183_counts_as_a_completed_scan(monkeypatch, capsys, tmp
 
 
 def test_suppressed_output_still_prints_readable_findings(monkeypatch, capsys, tmp_path):
-    """echo=False keeps the credential out of the log, so a local run (no annotations) would
-    otherwise show nothing at all."""
+    """echo=False hides the credential, so the readable line is what a local run sees."""
     monkeypatch.chdir(tmp_path)
     (tmp_path / "leak.py").write_text("one\ntwo\nkey\n")
     argv = _stub_scan(monkeypatch, stdout=_trufflehog_finding(file="leak.py", line=3) + "\n")

@@ -1,21 +1,4 @@
-"""Deterministic checks for the repository layout.
-
-The repo has exactly three top-level code shelves:
-
-  libs/       reusable units; may not depend on anything in projects/
-  projects/   deployable units; may depend on libs/
-  utils/      repo maintenance tooling that is neither a package nor a library
-
-A unit is a directory owning a manifest (``pyproject.toml`` or ``package.json``), one level
-below libs/ or projects/. utils/ is the exception: the shelf is itself the single unit,
-because repo tooling has no reason to multiply. Keeping "one manifest per unit, at a fixed
-depth, with a committed lock file" is what lets each unit be built, linted, and tested in
-isolation, and it stops the repo drifting back to a flat checkout.
-
-Run with ``python utils/check_layout.py`` (or ``just check``). Exits non-zero on violation.
-Violations are emitted as annotations (see utils/annotate.py) so a red check points at the
-offending file and line, not just at the job.
-"""
+"""Checks that the repo still has the layout AGENTS.md describes, one annotation per violation."""
 
 from __future__ import annotations
 
@@ -41,8 +24,6 @@ class Violation:
     def __str__(self) -> str:
         return self.message
 
-# Top-level entries that are allowed to exist alongside the shelves. Anything else is code
-# that belongs inside a unit, or a manifest that should have moved with it.
 ROOT_FILES = {
     ".devcontainer",
     ".dockerignore",
@@ -54,6 +35,7 @@ ROOT_FILES = {
     ".python-version",
     "AGENTS.md",
     "README.md",
+    "docs",
     "justfile",
     "openspec",
     "ruff.toml",

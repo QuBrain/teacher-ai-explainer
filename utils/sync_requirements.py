@@ -1,16 +1,4 @@
-"""Regenerate requirements.txt for a Python unit from its explicit top-level dependencies.
-
-requirements.txt mirrors only what is declared in [project].dependencies of a unit's
-pyproject.toml — it is not a full export of the lock file (uv.lock is the resolved lock).
-This keeps the two files from drifting without pulling in transitive dependencies, and gives
-the security audit a stable, human-readable list to scan per unit.
-
-Dependencies resolved by path via [tool.uv.sources] are omitted. They are not on an index, so
-they have no version to audit, and naming one in the file makes `pip-audit -r` fail on
-"no matching distribution" — which, behind `continue-on-error`, reads as a passing audit.
-
-Usage: python utils/sync_requirements.py [unit-dir ...]   (default: projects/backend)
-"""
+"""Rewrite requirements.txt from a unit's top-level pins, omitting path dependencies."""
 
 import re
 import sys

@@ -1,12 +1,4 @@
-# Teacher AI Explainer — developer tasks
-# Works on macOS, Linux, and Windows (PowerShell). Run `just` to list recipes.
-#
-# The repo is split into three shelves (see AGENTS.md → Project structure):
-#   libs/       reusable units, no dependency on projects/
-#   projects/   deployable units (backend = Python, frontend = Node)
-#   utils/      repo maintenance tooling
-# Each unit has its own manifest and lock file; this justfile is the one entry point that
-# spans them, so nothing depends on uv workspaces or npm workspaces holding it together.
+# Developer tasks across every unit; see docs/how-to/develop-locally.md.
 
 set windows-shell := ["powershell", "-NoProfile", "-Command"]
 set dotenv-load := true
@@ -42,9 +34,10 @@ install:
     cd {{utils_dir}} && uv sync --locked
     cd {{frontend_dir}} && npm ci
 
-# Fail if the layout drifted from the libs/projects/utils contract (also runs in `test`)
+# Fail if the layout drifted or a documentation rule broke (also runs in `test`)
 check:
     cd {{utils_dir}} && uv run --locked python check_layout.py ..
+    cd {{utils_dir}} && uv run --locked python check_docs.py ..
 
 # Run both servers (backend :8000, frontend :5173)
 [parallel]
@@ -78,8 +71,7 @@ test-utils:
 # ruff for every Python unit, using the root ruff.toml
 lint: lint-python lint-frontend
 
-# One ruff invocation covers libs/, projects/backend, and utils/ — ruff finds the root
-# ruff.toml by walking up from each file, so there is a single rule set for the whole repo.
+# One ruff invocation; it finds the root ruff.toml by walking up from each file.
 lint-python:
     cd {{utils_dir}} && uv run --locked ruff check ../libs ../projects ../utils
 

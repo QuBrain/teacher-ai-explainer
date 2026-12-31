@@ -1,5 +1,4 @@
-# Security audit — runs weekly (Sunday) and on PRs: dependency scan, SAST, secrets detection
-# Each scan points at the unit that owns the manifest, matching the libs/projects/utils split.
+# Security audit: weekly, on PRs, and on demand; policy in docs/reference/annotations.md.
 name: Security Audit
 
 on:
@@ -38,10 +37,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install pip-audit bandit
 
-      # truffleHog is a Go binary, not the PyPI package of the same name: that one is the v2
-      # Python tool, which takes a git URL, has no --fail, and cannot say where a secret was.
-      # The version is pinned rather than latest so a release cannot change what an audit
-      # reports and the install is a fixed, reviewable thing.
+      # The Go binary at a pinned version, not the v2 PyPI package of the same name.
       - name: Install truffleHog v3
         env:
           TRUFFLEHOG_VERSION: v3.101.0
@@ -51,17 +47,11 @@ jobs:
             | sh -s -- -b "$HOME/.local/bin" "$TRUFFLEHOG_VERSION"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # A pin list that cannot resolve against an index is a broken audit, not a passing one.
-      # pip-audit installs these requirements into a throwaway venv, so a dependency missing
-      # from the index makes it error out before it scans anything — and behind
-      # continue-on-error that error reads as a green check. Fail here, unambiguously.
+      # Fatal on purpose: an unresolvable pin list must not pass as a clean audit.
       - name: Backend pin list is index-resolvable
         run: pip install --dry-run --quiet -r projects/backend/requirements.txt
 
-      # Every scan runs through utils/audit_scan.py so findings become annotations. The steps
-      # below are deliberately cwd-free (pass --prefix rather than working-directory) —
-      # `../utils/audit_scan.py` from projects/frontend does not exist and silently killed the
-      # npm step on the first attempt.
+      # Every scan goes through utils/audit_scan.py, from the repo root, with --prefix.
       - name: pip-audit (backend pin list)
         if: always()
         run: |
@@ -69,9 +59,7 @@ jobs:
             -r projects/backend/requirements.txt --format json
         continue-on-error: true
 
-      # npm audit reports its dependency *tree*: 30 packages flagged here are 30 rows saying
-      # the same thing, and 10 errors is GitHub's per-step cap. Only the direct vulnerabilities
-      # (depth 0) are annotated, so the annotations are the handful someone can act on.
+      # npm reports a tree; audit_scans.npm_audit annotates direct dependencies only.
       - name: npm audit (frontend)
         if: always()
         run: |
@@ -79,8 +67,7 @@ jobs:
             audit --json --prefix projects/frontend --audit-level=none
         continue-on-error: true
 
-      # `*/tests` excluded nothing — the glob matches a path ending in one component named
-      # `tests`, not the tree beneath it — so 49 of 50 findings were assertions in test files.
+      # `*/tests/*`, not `*/tests`: the shorter glob excludes no tree beneath it.
       - name: bandit (Python SAST)
         if: always()
         run: |
@@ -88,21 +75,7 @@ jobs:
             -r libs projects/backend -x "*/tests/*,/.venv" -f json
         continue-on-error: true
 
-      # truffleHog v3 scans this checkout's git history, not the public URL: the runner has
-      # already fetched it, the history is the same, and a fork's pull request can be scanned
-      # before anything is pushed anywhere.
-      #
-      # --no-verification is deliberate and not a default to be tidied away. Verification
-      # calls each provider's API to confirm a credential is live, which means candidate
-      # secrets leave the runner and get logged by a third party. A finding here is therefore
-      # pattern-matched, and the parser says so in the annotation rather than implying the key
-      # was confirmed.
-      #
-      # --fail exits 183 once a finding is reported instead of 0. That is what lets the wrapper
-      # tell "no secrets in this repo" apart from "the scan resolved no refs and found nothing
-      # to look at" — truffleHog prints an empty report and logs the error to stderr for both,
-      # and the stderr only exists in the step log after the run. 183 is listed as a completed
-      # scan for this tool; any other non-zero code now annotates an error.
+      # Local history, not a public URL; --no-verification keeps candidate secrets on the runner.
       - name: truffleHog (Secrets)
         if: always()
         run: |

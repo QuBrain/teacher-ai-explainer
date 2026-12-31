@@ -1,5 +1,4 @@
-"""Tests for the layout checker — the rules a maintainer or agent cannot see are the ones
-that rot, so each rule gets a failing fixture here."""
+"""Tests for the layout checker: one failing fixture per rule."""
 
 import textwrap
 from pathlib import Path
@@ -68,6 +67,18 @@ def test_loose_directory_under_a_shelf_is_reported(tmp_path):
     _valid_repo(tmp_path)
     (tmp_path / "libs" / "leftovers").mkdir()
     assert any("libs/leftovers" in problem for problem in map(str, check_layout.check(tmp_path)))
+
+
+def test_docs_directory_is_allowed_at_the_root(tmp_path):
+    _valid_repo(tmp_path)
+    _write(tmp_path / "docs" / "explanation" / "decisions.md", "# Decisions\n")
+    assert check_layout.check(tmp_path) == []
+
+
+def test_an_unknown_root_directory_is_reported(tmp_path):
+    _valid_repo(tmp_path)
+    (tmp_path / "leftovers").mkdir()
+    assert any("leftovers" in problem for problem in map(str, check_layout.check(tmp_path)))
 
 
 def test_nested_manifest_is_reported(tmp_path):
