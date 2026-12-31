@@ -184,8 +184,6 @@ async def websocket_endpoint(websocket: WebSocket):
                                 target=str(node_data["id"]),
                             )
 
-                        # 1.2s between nodes, so the graph builds on screen as it is reasoned.
-                        await asyncio.sleep(1.2)
                         await websocket.send_json(node_data)
                         print(f"Node sent: {node_data.get('label')} [{node_data.get('node_type')}]")
 
