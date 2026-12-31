@@ -2,10 +2,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// FE_HOST/FE_PORT come from the environment so the same config works for local dev
-// (localhost) and inside a dev container (0.0.0.0) without CLI flags. The FE_ prefix
-// keeps these distinct from the backend's BE_* variables (see teacher_ai.py).
-// Raw PORT is deliberately NOT read here: only the backend needs it (Cloud Run).
+// FE_* only; PORT is the backend's, per docs/reference/configuration.md.
 const port = Number(process.env.FE_PORT) || 5173
 
 export default defineConfig({
@@ -13,8 +10,7 @@ export default defineConfig({
   server: {
     host: process.env.FE_HOST || 'localhost',
     port,
-    // Vite only auto-allows localhost and IPs. A comma-separated list lets a developer
-    // serve behind a custom DNS name without disabling host checking entirely.
+    // Vite auto-allows localhost and IPs; this adds custom DNS names.
     allowedHosts: process.env.FE_ALLOWED_HOSTS
       ? process.env.FE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
       : undefined,

@@ -1,5 +1,4 @@
-# The Teacher AI Explainer backend: FastAPI + WebSocket server (standalone mode) and the
-# legacy Vertex AI server. Depends on libs/teacher_ai_core; nothing depends on this project.
+# The backend: FastAPI + WebSocket server plus the legacy Vertex AI server; see projects/backend/README.md.
 [project]
 name = "teacher-ai-backend"
 version = "0.1.0"
@@ -11,7 +10,7 @@ dependencies = [
     "google-genai==1.56.0",
     "litellm==1.116.0",
     "uvicorn==0.58.0",
-    # workspace lib, resolved by path via [tool.uv.sources]
+    # workspace lib, resolved by path (see [tool.uv.sources])
     "teacher-ai-core",
 ]
 
@@ -28,8 +27,6 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["teacher_ai"]
 
-# libs/ is part of this project's dependency graph, resolved by path so a change to the lib
-# is picked up without publishing anything.
 [tool.uv.sources]
 teacher-ai-core = { path = "../../libs/teacher_ai_core", editable = true }
 

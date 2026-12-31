@@ -1,5 +1,4 @@
-# Shared library: configuration, session persistence, and settings.
-# Depends on nothing in this repo; must never import from projects/.
+# Shared library; depends on nothing in this repo, and must never import from projects/.
 [project]
 name = "teacher-ai-core"
 version = "0.1.0"

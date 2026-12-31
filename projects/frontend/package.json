@@ -54,5 +54,5 @@
   "overrides": {
     "katex": "$katex"
   },
-  "description": "Nodal graph whiteboard UI (React 19 + Vite + ReactFlow + d3-force)"
+  "description": "Nodal graph whiteboard UI (React 19 + Vite + ReactFlow + dagre)"
 }
