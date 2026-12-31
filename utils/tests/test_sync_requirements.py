@@ -145,3 +145,48 @@ def test_real_backend_manifest_is_scanned_without_workspace_dependency():
 ])
 def test_requirement_name_extraction(requirement, expected):
     assert sync_requirements._requirement_name(requirement) == expected
+
+
+def test_omitted_dependency_is_announced_on_github(tmp_path, capsys, monkeypatch):
+    """Silence about an omission is what let the pip-audit blind spot live for so long."""
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.delenv("ANNOTATIONS", raising=False)
+    unit = _unit(
+        tmp_path,
+        ["fastapi==0.128.0", "teacher-ai-core"],
+        sources=textwrap.dedent("""
+            [tool.uv.sources]
+            teacher-ai-core = { path = "../../libs/teacher_ai_core", editable = true }
+        """),
+    )
+
+    sync_requirements.sync(unit)
+
+    out = capsys.readouterr().out
+    assert "::notice" in out
+    assert "teacher-ai-core" in out
+
+
+def test_omitted_dependency_is_quiet_off_github(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.delenv("ANNOTATIONS", raising=False)
+    unit = _unit(
+        tmp_path,
+        ["teacher-ai-core"],
+        sources=textwrap.dedent("""
+            [tool.uv.sources]
+            teacher-ai-core = { path = "../../libs/teacher_ai_core" }
+        """),
+    )
+
+    sync_requirements.sync(unit)
+
+    assert "::notice" not in capsys.readouterr().out
+
+
+def test_main_syncs_the_units_it_is_given(tmp_path, monkeypatch):
+    monkeypatch.setattr(sync_requirements, "ROOT", tmp_path)
+    unit = _unit(tmp_path, ["fastapi==0.128.0"])
+
+    assert sync_requirements.main(["projects/backend"]) == 0
+    assert _requirements(unit) == ["fastapi==0.128.0"]

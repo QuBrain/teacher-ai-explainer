@@ -38,19 +38,45 @@ jobs:
       - name: Backend pin list is index-resolvable
         run: pip install --dry-run --quiet -r projects/backend/requirements.txt
 
+      # `continue-on-error` keeps this job off the PR gate, which is deliberate — but a scan
+      # that could not run is not a scan that found nothing. Warn instead of passing silently.
       - name: pip-audit (backend pin list)
-        run: pip-audit -r projects/backend/requirements.txt
+        if: always()
+        run: |
+          status=0
+          pip-audit -r projects/backend/requirements.txt || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=pip-audit::scan exited $status — findings, or a pin list that cannot be resolved"
+          fi
         continue-on-error: true
 
       - name: npm audit (frontend)
-        run: npm audit
+        if: always()
         working-directory: projects/frontend
+        run: |
+          status=0
+          npm audit || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=npm audit::scan exited $status — vulnerabilities found; see the step log"
+          fi
         continue-on-error: true
 
       - name: bandit (Python SAST)
-        run: bandit -r libs projects/backend -x "*/tests,/.venv"
+        if: always()
+        run: |
+          status=0
+          bandit -r libs projects/backend -x "*/tests,/.venv" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=bandit::scan exited $status — findings; see the step log"
+          fi
         continue-on-error: true
 
       - name: truffleHog (Secrets)
-        run: trufflehog filesystem . --fail
+        if: always()
+        run: |
+          status=0
+          trufflehog filesystem . --fail || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=truffleHog::scan exited $status — possible secret; see the step log"
+          fi
         continue-on-error: true

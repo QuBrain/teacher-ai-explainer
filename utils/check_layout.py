@@ -13,6 +13,8 @@ depth, with a committed lock file" is what lets each unit be built, linted, and 
 isolation, and it stops the repo drifting back to a flat checkout.
 
 Run with ``python utils/check_layout.py`` (or ``just check``). Exits non-zero on violation.
+Violations are emitted as annotations (see utils/annotate.py) so a red check points at the
+offending file and line, not just at the job.
 """
 
 from __future__ import annotations
@@ -20,9 +22,24 @@ from __future__ import annotations
 import ast
 import sys
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
+import annotate
+
 SHELVES = ("libs", "projects", "utils")
+
+
+@dataclass(frozen=True)
+class Violation:
+    """A layout problem, plus the file and line a CI annotation should point at."""
+
+    message: str
+    file: str | None = None
+    line: int | None = None
+
+    def __str__(self) -> str:
+        return self.message
 
 # Top-level entries that are allowed to exist alongside the shelves. Anything else is code
 # that belongs inside a unit, or a manifest that should have moved with it.
@@ -76,6 +93,23 @@ def _read_pyproject(unit: Path) -> dict:
         return tomllib.load(fh)
 
 
+def _location(unit: Path, name: str, root: Path | None = None) -> str:
+    """Path of a manifest for annotation purposes: repo-relative when the root is known."""
+    path = unit / name
+    return annotate.relative(path, root) if root is not None else str(path)
+
+
+def _manifest_line(manifest: Path, needle: str) -> int | None:
+    """Line of the first occurrence of a section header, so an annotation lands somewhere real."""
+    try:
+        for number, text in enumerate(manifest.read_text(encoding="utf-8").splitlines(), 1):
+            if text.strip() == needle:
+                return number
+    except OSError:
+        return None
+    return None
+
+
 def _python_packages(unit: Path) -> list[str]:
     """Top-level importable package names a Python unit exposes."""
     config = _read_pyproject(unit)
@@ -89,52 +123,68 @@ def _python_sources(directory: Path):
             yield path
 
 
-def check_python_unit(unit: Path) -> list[str]:
+def check_python_unit(unit: Path, root: Path | None = None) -> list[Violation]:
     """A Python unit must be installable, testable, and lintable by CI without special cases."""
+    manifest = _location(unit, PYTHON_MANIFEST, root)
     problems = []
     if (unit / NODE_MANIFEST).exists():
-        return [f"{unit}: has both {PYTHON_MANIFEST} and {NODE_MANIFEST}; a unit is one language"]
+        return [Violation(
+            f"{unit}: has both {PYTHON_MANIFEST} and {NODE_MANIFEST}; a unit is one language",
+            file=manifest)]
 
     project = _read_pyproject(unit).get("project", {})
     for key in ("name", "version", "requires-python"):
         if key not in project:
-            problems.append(f"{unit}: [project] is missing '{key}'")
+            problems.append(Violation(
+                f"{unit}: [project] is missing '{key}'", file=manifest,
+                line=_manifest_line(unit / PYTHON_MANIFEST, "[project]")))
     dev = _read_pyproject(unit).get("dependency-groups", {}).get("dev", [])
     for tool in ("pytest", "ruff"):
         if not any(dep.split(">")[0].split("=")[0].strip() == tool for dep in dev):
-            problems.append(f"{unit}: dev dependency group must include '{tool}'")
+            problems.append(Violation(
+                f"{unit}: dev dependency group must include '{tool}'", file=manifest,
+                line=_manifest_line(unit / PYTHON_MANIFEST, "[dependency-groups]")))
     if not (unit / PYTHON_LOCK).exists():
-        problems.append(f"{unit}: {PYTHON_MANIFEST} has no committed {PYTHON_LOCK}")
+        problems.append(Violation(
+            f"{unit}: {PYTHON_MANIFEST} has no committed {PYTHON_LOCK}", file=manifest))
     return problems
 
 
-def check_node_unit(unit: Path) -> list[str]:
+def check_node_unit(unit: Path, root: Path | None = None) -> list[Violation]:
+    manifest = _location(unit, NODE_MANIFEST, root)
     problems = []
     if (unit / PYTHON_MANIFEST).exists():
-        return [f"{unit}: has both {PYTHON_MANIFEST} and {NODE_MANIFEST}; a unit is one language"]
+        return [Violation(
+            f"{unit}: has both {PYTHON_MANIFEST} and {NODE_MANIFEST}; a unit is one language",
+            file=manifest)]
     if not (unit / NODE_LOCK).exists():
-        problems.append(f"{unit}: {NODE_MANIFEST} has no committed {NODE_LOCK}")
+        problems.append(Violation(
+            f"{unit}: {NODE_MANIFEST} has no committed {NODE_LOCK}", file=manifest))
     return problems
 
 
-def check_root(root: Path) -> list[str]:
+def check_root(root: Path) -> list[Violation]:
     problems = []
     for name in sorted(FORBIDDEN_ROOT_FILES):
         if (root / name).exists():
-            problems.append(f"{name}: lives at the repo root; move it into a unit under {SHELVES}")
+            problems.append(Violation(
+                f"{name}: lives at the repo root; move it into a unit under {SHELVES}",
+                file=_location(root, name, root)))
     for entry in sorted(root.iterdir()):
         if entry.name.startswith(".") or entry.name in SHELVES or entry.name in ROOT_FILES:
             continue
-        problems.append(f"{entry.name}: unexpected top-level entry; code belongs in libs/, "
-                        "projects/, or utils/")
+        problems.append(Violation(
+            f"{entry.name}: unexpected top-level entry; code belongs in libs/, "
+            "projects/, or utils/"))
     return problems
 
 
-def check_shelf_shape(root: Path) -> list[str]:
+def check_shelf_shape(root: Path) -> list[Violation]:
     problems = []
     for shelf in SHELVES:
         if not (root / shelf).is_dir():
-            problems.append(f"{shelf}/: missing (the repo has exactly these three code shelves)")
+            problems.append(Violation(
+                f"{shelf}/: missing (the repo has exactly these three code shelves)"))
             continue
         if _is_unit(root / shelf):
             continue
@@ -142,31 +192,36 @@ def check_shelf_shape(root: Path) -> list[str]:
             if not child.is_dir() or child.name.startswith(".") or child.name in SKIP_DIRS:
                 continue
             if not _is_unit(child):
-                problems.append(f"{shelf}/{child.name}: no {PYTHON_MANIFEST} or {NODE_MANIFEST}; "
-                                "every directory under a shelf is a unit")
+                problems.append(Violation(
+                    f"{shelf}/{child.name}: no {PYTHON_MANIFEST} or {NODE_MANIFEST}; "
+                    "every directory under a shelf is a unit"))
                 continue
             for nested in child.iterdir():
                 if nested.is_dir() and _is_unit(nested):
-                    problems.append(f"{nested}: units sit one level below a shelf, not nested")
+                    problems.append(Violation(
+                        f"{nested}: units sit one level below a shelf, not nested"))
     return problems
 
 
-def _imported_modules(source: Path) -> set[str]:
-    """Top-level module names imported by a source file (AST, so strings/comments are ignored)."""
+def _imported_modules(source: Path) -> dict[str, int]:
+    """Top-level module name -> first line importing it (AST, so comments/strings are ignored)."""
     try:
         tree = ast.parse(source.read_text(encoding="utf-8"))
     except SyntaxError:
-        return set()
-    names = set()
+        return {}
+    names: dict[str, int] = {}
     for node in ast.walk(tree):
+        found: list[str] = []
         if isinstance(node, ast.Import):
-            names.update(alias.name.split(".")[0] for alias in node.names)
+            found = [alias.name.split(".")[0] for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            names.add(node.module.split(".")[0])
+            found = [node.module.split(".")[0]]
+        for name in found:
+            names.setdefault(name, node.lineno)
     return names
 
 
-def check_libs_are_self_contained(root: Path) -> list[str]:
+def check_libs_are_self_contained(root: Path) -> list[Violation]:
     """libs/ is the bottom of the dependency graph: it may not reference a project."""
     problems = []
     project_packages = {
@@ -179,20 +234,22 @@ def check_libs_are_self_contained(root: Path) -> list[str]:
         if not _is_unit(lib) or not (lib / PYTHON_MANIFEST).exists():
             continue
         for source in _python_sources(lib):
-            for name in sorted(_imported_modules(source) & project_packages.keys()):
-                problems.append(
+            imports = _imported_modules(source)
+            for name in sorted(imports.keys() & project_packages.keys()):
+                problems.append(Violation(
                     f"{source.relative_to(root)}: libs/ may not import '{name}' "
-                    f"(owned by {project_packages[name].relative_to(root)})")
+                    f"(owned by {project_packages[name].relative_to(root)})",
+                    file=annotate.relative(source, root), line=imports[name]))
     return problems
 
 
-def check(root: Path) -> list[str]:
+def check(root: Path) -> list[Violation]:
     problems = check_root(root) + check_shelf_shape(root) + check_libs_are_self_contained(root)
     for unit in _units(root):
         if (unit / PYTHON_MANIFEST).exists():
-            problems += check_python_unit(unit)
+            problems += check_python_unit(unit, root)
         else:
-            problems += check_node_unit(unit)
+            problems += check_node_unit(unit, root)
     return problems
 
 
@@ -203,11 +260,14 @@ def main(argv: list[str] | None = None) -> int:
         print("Layout violations:\n")
         for problem in problems:
             print(f"  - {problem}")
+            annotate.error(str(problem), title="Layout", file=problem.file, line=problem.line)
         print("\nSee AGENTS.md → Project structure for what each shelf is for.")
         return 1
-    print(f"Layout OK: {len(_units(root))} units across {'/ '.join(SHELVES)}")
+    total = len(_units(root))
+    print(f"Layout OK: {total} units across {'/ '.join(SHELVES)}")
+    annotate.notice(f"{total} units across {'/ '.join(SHELVES)}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(annotate.run(main))

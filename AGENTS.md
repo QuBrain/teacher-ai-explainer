@@ -11,7 +11,7 @@ by the `Layout` CI job) enforces all of this.
 | `libs/` | `teacher_ai_core` | Reusable Python with no server or LLM dependency: `resolve_bind`, `SessionManager`, `Settings`. |
 | `projects/` | `backend` | The deployable backend: standalone FastAPI/WebSocket/LiteLLM server, legacy Vertex AI server, prompt, WS/normalization tests. |
 | `projects/` | `frontend` | The deployable UI: React 19 + Vite + ReactFlow + d3-force. |
-| `utils/` | (the shelf itself) | Repo maintenance only: `check_layout.py`, `sync_requirements.py`. Not a package, not imported by any unit. |
+| `utils/` | (the shelf itself) | Repo maintenance only: `check_layout.py`, `sync_requirements.py`, `annotate.py`. Not a package, not imported by any unit. |
 
 The rules, and why each one earns its place:
 
@@ -94,6 +94,35 @@ uv run --locked python check_layout.py ..   # structure rules
 uv run --locked python sync_requirements.py # refresh projects/backend/requirements.txt
 uv run --locked pytest -v                   # tests for the checks themselves
 ```
+
+### Annotations — GitHub-shaped output, without the repo depending on GitHub
+
+`utils/annotate.py` translates a script's failures into `::error` / `::warning` / `::notice`
+workflow commands, which GitHub's runner renders as inline annotations with the file and line
+that has to change. Nothing else understands that syntax, so the plugin is the only place it
+exists and it stays silent unless the environment asks for it:
+
+| Variable | Effect |
+|----------|--------|
+| `GITHUB_ACTIONS=true` | Set by GitHub's runner. Turns annotations on. |
+| `ANNOTATIONS=off` | Turns them off anywhere, including on GitHub. |
+| `ANNOTATIONS=on` | Explicit opt-in; still requires `GITHUB_ACTIONS`. |
+
+Scripts call `annotate.error(...)` unconditionally and print a human-readable line next to it,
+so a local run stays readable and a CI run gets both. `annotate.run(main)` turns an unexpected
+exception (a malformed `pyproject.toml`, say) into an annotation instead of a bare traceback.
+The same idea drives the tools that support it natively, selected by `ci.yml`'s workflow-level
+`env` so local invocations keep their normal format:
+
+- `RUFF_OUTPUT_FORMAT=--output-format=github` — ruff emits one `::error` per finding (empty
+  locally, so `ruff check` keeps its human format).
+- `ANNOTATIONS` selects `--format=./eslint-github-formatter.mjs` in `npm run lint`, a small
+  local ESLint formatter; ESLint v9 ships no GitHub formatter of its own.
+
+`audit.yml` keeps `continue-on-error` on every scan so a vulnerable dependency never blocks a
+PR, but each scan step is wrapped to emit a `::warning` when the tool exits non-zero — a scan
+that could not run must not read as a clean one. The exception is the `pip install --dry-run`
+gate, which is fatal on purpose.
 
 ### Task runner (any OS)
 ```sh

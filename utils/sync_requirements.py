@@ -17,6 +17,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import annotate
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_UNITS = ["projects/backend"]
 
@@ -59,14 +61,20 @@ def sync(unit: Path) -> int:
     print(f"{relative}/requirements.txt: {len(lines)} top-level dependencies")
     if skipped:
         print(f"{relative}: skipped workspace path dependencies: {', '.join(skipped)}")
+        annotate.notice(
+            f"omitted path dependency from the pin list: {', '.join(skipped)} "
+            "(not on an index, so pip-audit cannot audit it)",
+            title="sync_requirements",
+            file=f"{relative}/pyproject.toml")
     return len(lines)
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
     args = (argv or sys.argv[1:]) or DEFAULT_UNITS
     for name in args:
         sync((ROOT / name).resolve())
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(annotate.run(main))

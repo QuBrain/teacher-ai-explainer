@@ -15,6 +15,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Annotations are opt-in, set by the runner environment rather than hard-coded in scripts.
+# RUFF_OUTPUT_FORMAT is empty locally, so `ruff check` keeps its human format. On GitHub it
+# becomes GitHub's own format, which emits file/line-annotated output. ANNOTATIONS=on is
+# belt-and-braces: it opts utils/annotate.py in even if GITHUB_ACTIONS is somehow unset, and
+# is the single switch to turn annotations off if they ever get noisy.
+env:
+  RUFF_OUTPUT_FORMAT: ${{ format('--output-format=github') }}
+  ANNOTATIONS: "on"
+
 jobs:
   layout:
     name: Layout
@@ -33,6 +42,8 @@ jobs:
         working-directory: utils
         run: uv sync --locked
 
+      # The scripts emit ::error/::warning/::notice themselves when GITHUB_ACTIONS is set, so a
+      # layout violation lands on the offending file and line instead of buried in a log.
       - name: Check libs/projects/utils contract
         working-directory: utils
         run: uv run --locked python check_layout.py ..
@@ -64,8 +75,10 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      # ruff's github format emits ::error with file/line for each finding; other formats keep
+      # a local run readable. The repo-root ruff.toml is the single rule set either way.
       - name: Lint (ruff)
-        run: uv run --locked ruff check ../..
+        run: uv run --locked ruff check ${RUFF_OUTPUT_FORMAT} ../..
 
       - name: Test (pytest)
         run: uv run --locked pytest -v
@@ -94,7 +107,7 @@ jobs:
         run: uv sync --locked
 
       - name: Lint (ruff)
-        run: uv run --locked ruff check ../..
+        run: uv run --locked ruff check ${RUFF_OUTPUT_FORMAT} ../..
 
       - name: Test (pytest)
         run: uv run --locked pytest -v
