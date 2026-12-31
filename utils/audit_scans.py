@@ -234,6 +234,10 @@ def npm_audit(stdout: str,
             level=NPM_LEVELS.get(info.get("severity"), "warning"),
             message=f"{name}: {detail}{suffix}",
             file=lockfile,
+            # A package with no line is anchored to the top of the file, which reads as "the
+            # lockfile is wrong" rather than "this entry is". Each installed package has a
+            # `"node_modules/<name>": {` entry, so point at that.
+            line=_line_of(lockfile, f'"node_modules/{name}":'),
             title=f"npm audit ({info.get('severity', 'unknown')})",
         ))
     return annotations

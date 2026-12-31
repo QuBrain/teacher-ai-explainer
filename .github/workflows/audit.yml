@@ -44,7 +44,9 @@ jobs:
       # npm step on the first attempt.
       - name: pip-audit (backend pin list)
         if: always()
-        run: python utils/audit_scan.py pip-audit -- -r projects/backend/requirements.txt
+        run: |
+          python utils/audit_scan.py pip-audit -- \
+            -r projects/backend/requirements.txt --format json
         continue-on-error: true
 
       # npm audit reports its dependency *tree*: 30 packages flagged here are 30 rows saying

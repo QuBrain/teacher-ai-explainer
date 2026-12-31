@@ -324,3 +324,19 @@ def test_pip_audit_skips_clean_packages():
 
 def test_pip_audit_reports_unreadable_output():
     assert audit_scans.pip_audit("Command 'pip-audit' not found") is None
+
+
+def test_npm_points_at_the_lockfile_entry_for_the_package():
+    """Line 0 reads as 'the lockfile is wrong'; the entry reads as 'this dependency is'."""
+    lockfile = "projects/frontend/package-lock.json"
+    report = json.dumps({"vulnerabilities": {
+        "vite": {"severity": "critical", "via": [], "isDirect": True},
+    }})
+
+    [annotation] = audit_scans.npm_audit(report, lockfile=lockfile)
+
+    assert annotation.line is not None
+    lines = __import__("pathlib").Path(
+        __import__("pathlib").Path(__file__).resolve().parent.parent.parent / lockfile
+    ).read_text().splitlines()
+    assert '"node_modules/vite"' in lines[annotation.line - 1]
