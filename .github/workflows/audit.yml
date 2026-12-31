@@ -50,33 +50,42 @@ jobs:
           fi
         continue-on-error: true
 
+      # `continue-on-error` keeps this job off the PR gate, which is deliberate — but a scan
+      # that could not run is not a scan that found nothing, so the wrapper always annotates.
       - name: npm audit (frontend)
         if: always()
-        working-directory: projects/frontend
         run: |
-          status=0
-          npm audit || status=$?
-          if [ "$status" -ne 0 ]; then
-            echo "::warning title=npm audit::scan exited $status — vulnerabilities found; see the step log"
-          fi
+          python ../utils/audit_scan.py npm -- \
+            npm audit --json \
+            --prefix ../projects/frontend
         continue-on-error: true
 
+      # `*/tests` excludes a path ending in a single component named `tests`, not the tree
+      # beneath it, so it matched nothing here. `*/tests/*` is what actually skips test files.
       - name: bandit (Python SAST)
         if: always()
         run: |
-          status=0
-          bandit -r libs projects/backend -x "*/tests,/.venv" || status=$?
-          if [ "$status" -ne 0 ]; then
-            echo "::warning title=bandit::scan exited $status — findings; see the step log"
-          fi
+          python utils/audit_scan.py bandit -- \
+            bandit -r libs projects/backend -x "*/tests/*,/.venv" -f json
         continue-on-error: true
 
+      # The PyPI `trufflehog` is the v2 Python tool, not the v3 Go binary: it takes a git URL,
+      # not a filesystem, and has no --fail. The old `trufflehog filesystem . --fail` failed
+      # with "unrecognized arguments" on every run and the warning was the only sign.
+      #
+      # --entropy False matters more than it looks: entropy mode reports every sha256 in
+      # uv.lock and package-lock.json, which was 21 findings of pure noise from this repo.
+      # --regex keeps the high-signal pattern checks. Scanning the public URL rather than the
+      # checkout also covers history, and is passed the ref being built when there is one.
+      #
+      # TODO: replace with the v3 Go binary, which scans a filesystem and verifies live
+      # credentials. That is a dependency change, tracked separately from this annotation work.
       - name: truffleHog (Secrets)
         if: always()
+        env:
+          REF: ${{ github.head_ref || github.ref_name }}
         run: |
-          status=0
-          trufflehog filesystem . --fail || status=$?
-          if [ "$status" -ne 0 ]; then
-            echo "::warning title=truffleHog::scan exited $status — possible secret; see the step log"
-          fi
+          python utils/audit_scan.py trufflehog -- \
+            trufflehog --json --entropy False --regex --max_depth 50 \
+              --branch "$REF" "${{ github.server_url }}/${{ github.repository }}.git"
         continue-on-error: true

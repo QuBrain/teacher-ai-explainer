@@ -22,6 +22,11 @@ PARSERS = {
     "trufflehog": audit_scans.trufflehog,
 }
 
+# truffleHog's JSON contains the matched credential verbatim. Echoing it would publish the
+# secret in a log on a public repo, so its raw output is suppressed; bandit and npm describe
+# findings without reproducing anything sensitive and stay readable in the log.
+ECHO = {"bandit": True, "npm": True, "trufflehog": False}
+
 
 def main(argv: list[str] | None = None) -> int:
     args = list(argv if argv is not None else sys.argv[1:])
@@ -37,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         print("audit_scan.py: no command given after --", file=sys.stderr)
         return 2
 
-    return annotate.tool(args, title=name, parse=PARSERS[name])
+    return annotate.tool(args, title=name, parse=PARSERS[name], echo=ECHO[name])
 
 
 if __name__ == "__main__":

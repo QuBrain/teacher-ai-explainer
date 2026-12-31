@@ -120,9 +120,22 @@ The same idea drives the tools that support it natively, selected by `ci.yml`'s 
   local ESLint formatter; ESLint v9 ships no GitHub formatter of its own.
 
 `audit.yml` keeps `continue-on-error` on every scan so a vulnerable dependency never blocks a
-PR, but each scan step is wrapped to emit a `::warning` when the tool exits non-zero — a scan
-that could not run must not read as a clean one. The exception is the `pip install --dry-run`
-gate, which is fatal on purpose.
+PR. To stop that masking a broken audit, findings are annotated and a scan that could not run
+never reads as a clean one:
+
+- `utils/audit_scan.py <tool> -- <command...>` runs a scanner, echoes its output and turns
+  findings into annotations. The scan name selects a parser from `utils/audit_scans.py`
+  (pure functions from the tool's stdout to annotations, so the policy is testable):
+  bandit `HIGH→error, MEDIUM→warning, LOW→notice`; npm `critical/high→error,
+  moderate→warning, low/info→notice`; truffleHog findings are errors naming the ref and path.
+- Annotations are capped at 10 with the total stated, because GitHub truncates a step at 10
+  warnings and 10 errors — a truncated list must not look complete.
+- truffleHog's raw JSON is **not** echoed (`echo=False` in `annotate.tool`): it contains the
+  matched credential, and a workflow log on a public repo is public. Its annotation names the
+  file and commit, never the secret.
+- The `pip install --dry-run` gate is fatal on purpose, for the same reason every other scan
+  is wrapped: an unresolvable pin list makes pip-audit fail before it scans anything.
+- `workflow_dispatch` is enabled for ad-hoc audits.
 
 ### Task runner (any OS)
 ```sh

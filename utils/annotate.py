@@ -142,12 +142,17 @@ class Annotation:
 
 
 def tool(argv: Sequence[str], *, title: str,
-         parse: Callable[[str], Sequence[Annotation]]) -> int:
+         parse: Callable[[str], Sequence[Annotation]],
+         echo: bool = True) -> int:
     """Run an external scanner and turn its output into annotations.
 
     `parse` receives the scanner's stdout and returns the annotations to emit. The scanner's
-    own output is echoed first, so the step log reads the same as it would without this
-    wrapper and a parser bug can never hide information.
+    own output is echoed first so the step log reads as it would without this wrapper, and so
+    a parser bug cannot hide information.
+
+    Pass `echo=False` for a tool whose output may contain the secret it found. A workflow log
+    on a public repo is public, and echoing a matched credential is how an audit turns into
+    the leak it was meant to catch.
 
     The return value is the scanner's own exit code, exactly as if it had run directly: the
     wrapper changes how findings are presented, never whether the step passes. A scanner that
@@ -162,7 +167,7 @@ def tool(argv: Sequence[str], *, title: str,
     if completed.stderr:
         sys.stderr.write(completed.stderr)
         sys.stderr.flush()
-    if completed.stdout:
+    if echo and completed.stdout:
         sys.stdout.write(completed.stdout)
         sys.stdout.flush()
 

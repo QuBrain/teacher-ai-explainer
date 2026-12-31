@@ -184,3 +184,49 @@ def test_npm_severity_policy(severity, level):
     annotations = audit_scans.npm_audit(
         _npm_report(("pkg", {"severity": severity, "via": [], "fixAvailable": False})))
     assert annotations[0].level == level
+
+
+def test_tool_can_suppress_raw_output(capsys, monkeypatch):
+    """truffleHog's JSON contains the matched credential; echoing it would publish the secret."""
+    import annotate
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    rc = annotate.tool(
+        ["printf", '%s\n', '{"path":"x","reason":"AWS Key","stringsFound":["SECRET"]}'],
+        title="trufflehog",
+        parse=audit_scans.trufflehog,
+        echo=False,
+    )
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "SECRET" not in captured.out
+    assert "AWS Key" in captured.out
+
+
+def test_tool_echoes_by_default(capsys, monkeypatch):
+    import annotate
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    annotate.tool(["echo", "raw finding text"], title="t", parse=lambda _: [])
+
+    assert "raw finding text" in capsys.readouterr().out
+
+
+def test_tool_reports_a_missing_command(capsys, monkeypatch):
+    import annotate
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    rc = annotate.tool(["definitely-not-a-real-command-xyz"], title="bandit",
+                       parse=lambda _: [])
+
+    assert rc == 127
+    assert "command not found" in capsys.readouterr().out
+
+
+def test_tool_returns_the_tool_exit_code(monkeypatch):
+    import annotate
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert annotate.tool(["false"], title="t", parse=lambda _: []) == 1
+    assert annotate.tool(["true"], title="t", parse=lambda _: []) == 0
