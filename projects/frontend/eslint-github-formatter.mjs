@@ -1,12 +1,4 @@
-// ESLint formatter that emits GitHub workflow commands.
-//
-// GitHub's runner parses `::error file=...,line=...,col=...::message` out of stdout and shows
-// it as an inline annotation on the diff. ESLint ships no such formatter in v9, and the
-// third-party ones are PR-comment integrations rather than workflow-command emitters, so this
-// is the small local equivalent — kept in one file so no other code learns the syntax.
-//
-// It is selected by `npm run lint` only when ANNOTATIONS is set, so a developer's terminal
-// keeps the readable default `stylish` format.
+// ESLint formatter that emits GitHub workflow commands; see docs/reference/annotations.md.
 
 const escape = (value) => String(value)
   .replaceAll("%", "%25")

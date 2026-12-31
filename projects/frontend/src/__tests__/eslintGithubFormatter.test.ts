@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import githubFormatter from "../../eslint-github-formatter.mjs";
 
-// The formatter strips the working directory, so a path that does not start with it is the
-// simplest way to assert the message shape without depending on Node's `process` here.
+// A path outside the cwd is how the formatter's relative-path branch gets exercised.
 const result = (messages, filePath = "/abs/src/App.tsx") => ({ filePath, messages });
 
 describe("eslint github formatter", () => {
