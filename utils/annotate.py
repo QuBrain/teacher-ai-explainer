@@ -25,9 +25,11 @@ for output a person can read in a terminal.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import traceback
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 # Workflow commands escape data differently from properties: a message may contain ':' and ','
@@ -125,3 +127,45 @@ def run(script: Callable[[Sequence[str] | None], int], argv: Sequence[str] | Non
         error(f"{type(exc).__name__}: {exc}")
         traceback.print_exc(file=sys.stderr)
         return 1
+
+
+@dataclass(frozen=True)
+class Annotation:
+    level: str  # "error" | "warning" | "notice"
+    message: str
+    file: str | None = None
+    line: int | None = None
+    title: str | None = None
+
+    def emit(self) -> None:
+        command(self.level, self.message, title=self.title, file=self.file, line=self.line)
+
+
+def tool(argv: Sequence[str], *, title: str,
+         parse: Callable[[str], Sequence[Annotation]]) -> int:
+    """Run an external scanner and turn its output into annotations.
+
+    `parse` receives the scanner's stdout and returns the annotations to emit. The scanner's
+    own output is echoed first, so the step log reads the same as it would without this
+    wrapper and a parser bug can never hide information.
+
+    The return value is the scanner's own exit code, exactly as if it had run directly: the
+    wrapper changes how findings are presented, never whether the step passes. A scanner that
+    cannot be executed annotates an error and returns 127, matching a shell.
+    """
+    try:
+        completed = subprocess.run(argv, capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        error(f"{title}: command not found: {argv[0]}")
+        return 127
+
+    if completed.stderr:
+        sys.stderr.write(completed.stderr)
+        sys.stderr.flush()
+    if completed.stdout:
+        sys.stdout.write(completed.stdout)
+        sys.stdout.flush()
+
+    for annotation in parse(completed.stdout):
+        annotation.emit()
+    return completed.returncode
