@@ -1,5 +1,4 @@
-# SQLite-backed session persistence for reasoning graphs.
-# Auto-saves nodes and edges per session, supports browse, resume, and delete.
+# SQLite-backed session persistence for reasoning graphs; see libs/teacher_ai_core/README.md.
 
 import sqlite3
 import threading
@@ -10,7 +9,6 @@ from pathlib import Path
 DB_DIR = Path.home() / ".teacher-ai-explainer"
 DB_PATH = DB_DIR / "sessions.db"
 
-# Schema: sessions, nodes, edges
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,

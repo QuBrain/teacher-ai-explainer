@@ -1,5 +1,4 @@
-# JSON settings store — persists user preferences across restarts.
-# Stored at ~/.teacher-ai-explainer/settings.json
+# JSON settings store at ~/.teacher-ai-explainer/settings.json; see libs/teacher_ai_core/README.md.
 
 import json
 from pathlib import Path
