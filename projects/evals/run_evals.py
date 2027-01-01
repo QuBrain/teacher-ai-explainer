@@ -8,7 +8,7 @@ from checks import check_turn, failed
 from harness import load_cases, load_settings, run_turn
 from judge import judge_repeatedly
 from policy import NotPermittedError, require
-from report import appendix, load_prices, measure, summarise, table, write
+from report import appendix, judge_max_calls, load_prices, measure, summarise, table, write
 from support import RunConfig
 from tracing import enable_tracing
 
@@ -22,7 +22,7 @@ def build_config(args: argparse.Namespace) -> RunConfig:
         ),
         repeats=support.pick_number(args.repeats, support.REPEATS_ENV, 1),
         judge_repeats=support.pick_number(args.judge_repeats, support.JUDGE_REPEATS_ENV, 3),
-        judge=support.pick_switch(args.judge, support.JUDGE_SWITCH_ENV, True),
+        judge=support.pick_switch(args.judge, support.JUDGE_SWITCH_ENV, False),
         label=args.label,
     )
 
@@ -56,12 +56,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case", action="append", help="only these case ids; repeatable")
     judging = parser.add_mutually_exclusive_group()
     judging.add_argument("--score", dest="judge", action="store_true", default=None,
-                         help=f"run the judge; {support.JUDGE_SWITCH_ENV} then on")
+                         help=f"run the judge; {support.JUDGE_SWITCH_ENV} then on, otherwise off")
     judging.add_argument("--no-score", dest="judge", action="store_false", default=None,
                          help="deterministic checks and timings only")
     args = parser.parse_args(argv)
 
     config = build_config(args)
+    judge_cap = judge_max_calls(config.judge_model)
     try:
         require(config.tutor_model)
         require(config.judge_model)
@@ -88,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
 
             verdicts = []
             if config.judge and turn.nodes:
-                verdicts = judge_repeatedly(turn.transcript, config)
+                verdicts = judge_repeatedly(turn.transcript, config, judge_cap)
 
             if verdicts and not all(v.suitable_judge for v in verdicts):
                 print(f"\n  {config.judge_model} is not a suitable judge: {verdicts[0].reason}",
@@ -109,7 +110,9 @@ def main(argv: list[str] | None = None) -> int:
     for line in appendix(measurements, prices, config.judge_model):
         print(line)
 
-    path = write(config.label, measurements)
+    path = write(
+        config.label, measurements, tutor_model=config.tutor_model, judge_model=config.judge_model
+    )
     print(f"\nWrote {path}")
     return 1 if any(m.failed_checks or m.error for m in measurements) else 0
 

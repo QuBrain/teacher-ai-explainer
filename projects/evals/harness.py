@@ -1,9 +1,11 @@
 # Drives one case through the real websocket with LiteLLM recorded, for timings and tokens (D40).
 
+import contextlib
 import importlib
 import json
 import os
 import queue
+import sys
 import threading
 import time
 import tomllib
@@ -67,6 +69,8 @@ class Turn:
 class Settings:
     idle_timeout_s: float
     turn_timeout_s: float
+    max_calls: int = 30
+    options: dict = field(default_factory=dict)
 
 
 def load_cases(path=CANDIDATES_TOML) -> list[Case]:
@@ -74,11 +78,23 @@ def load_cases(path=CANDIDATES_TOML) -> list[Case]:
     return [Case(**entry) for entry in raw["case"]]
 
 
-def load_settings(path=CANDIDATES_TOML) -> Settings:
+SAMPLING_KEYS = ("temperature", "top_p", "top_k", "presence_penalty", "frequency_penalty", "think")
+
+
+def load_settings(path=CANDIDATES_TOML, model: str | None = None) -> Settings:
+    """Case timing from cases.toml, with the model's own cap and sampling added (D51)."""
     raw = tomllib.loads(path.read_text(encoding="utf-8")).get("settings", {})
+    overrides = {}
+    if model:
+        from report import load_models, model_settings
+
+        overrides = model_settings(load_models(), model)
+    options = {key: overrides[key] for key in SAMPLING_KEYS if key in overrides}
     return Settings(
         idle_timeout_s=float(raw.get("idle_timeout_s", 60)),
         turn_timeout_s=float(raw.get("turn_timeout_s", 300)),
+        max_calls=int(overrides.get("max_calls", raw.get("max_calls", 30))),
+        options=options,
     )
 
 
@@ -113,10 +129,28 @@ def run_turn(case: Case, config: RunConfig, settings: Settings) -> Turn:
     live = standalone.completion
     turn = Turn(case=case)
     inbox: queue.Queue = queue.Queue()
+    socket: dict[str, object] = {}
+    over_budget = threading.Event()
+
+    def stop() -> None:
+        """Tell the backend to cancel, so nothing already queued keeps spending (D40)."""
+        ws = socket.get("ws")
+        if ws is None or over_budget.is_set():
+            return
+        over_budget.set()
+        try:
+            ws.send_text(json.dumps({"type": "cancel"}))
+        except Exception:
+            pass
 
     def recorder(*args, **kwargs):
+        if len(recorded) >= settings.max_calls:
+            # The budget is checked before the call, then the turn is cancelled from here (D40).
+            stop()
+            raise RuntimeError(f"inference budget spent: {len(recorded)} calls")
         started = time.monotonic()
-        response = live(*args, **kwargs)
+        # Sampling is applied here because the backend hardcodes its own (D51).
+        response = live(*args, **{**kwargs, **settings.options})
         recorded.append(_call_of(started, response))
         return response
 
@@ -125,14 +159,16 @@ def run_turn(case: Case, config: RunConfig, settings: Settings) -> Turn:
             # TestClient resolves `completion` from the module at call time; patch first.
             client = TestClient(standalone.app)
             with client.websocket_connect("/ws/reason") as ws:
+                socket["ws"] = ws
                 ws.send_text(case.prompt)
-                while True:
+                while not over_budget.is_set():
                     inbox.put(ws.receive_json())
         except Exception as exc:  # the socket closed, which is how a session ends
             inbox.put(exc)
 
     started = time.monotonic()
-    with patch.object(standalone, "completion", recorder):
+    # `redirect_stdout` swaps the global stream, so the whole turn owns it and restores it (D50).
+    with patch.object(standalone, "completion", recorder), contextlib.redirect_stdout(sys.stderr):
         reader = threading.Thread(target=read_nodes, daemon=True)
         reader.start()
         while time.monotonic() - started < settings.turn_timeout_s:
@@ -143,11 +179,16 @@ def run_turn(case: Case, config: RunConfig, settings: Settings) -> Turn:
             if not isinstance(item, dict) or "node_type" not in item:
                 break
             turn.nodes.append(item)
+            if len(recorded) >= settings.max_calls:
+                stop()
+                break
 
     turn.calls = recorded
     turn.wall_ms = int((time.monotonic() - started) * 1000)
     if not turn.nodes:
         turn.error = "no nodes received"
+    elif len(recorded) >= settings.max_calls:
+        turn.error = f"inference budget spent at {len(recorded)} calls"
     return turn
 
 

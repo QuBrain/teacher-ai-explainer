@@ -91,6 +91,11 @@ def judge(transcript: str, config: RunConfig) -> Verdict:
     return Verdict(score=score, reason=str(payload.get("reason", "")), **spent)
 
 
-def judge_repeatedly(transcript: str, config: RunConfig) -> list[Verdict]:
-    """Repeated verdicts, so the report can show how much the judge itself wobbles."""
-    return [judge(transcript, config) for _ in range(config.judge_repeats)]
+def judge_repeatedly(
+    transcript: str, config: RunConfig, max_calls: int | None = None
+) -> list[Verdict]:
+    """Repeated verdicts, so the report can show how much the judge itself wobbles (D51)."""
+    repeats = config.judge_repeats
+    if max_calls is not None:
+        repeats = min(repeats, max_calls)
+    return [judge(transcript, config) for _ in range(repeats)]

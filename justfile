@@ -49,6 +49,14 @@ eval label="local" *args:
 eval-case id *args:
     cd {{evals_dir}} && uv run --locked python run_evals.py --case {{id}} --label {{id}} {{args}}
 
+# Several models against the whole set: just eval-sweep "ollama/a:cloud ollama/b:cloud"
+eval-sweep models *args:
+    @cd {{evals_dir}} && uv run --locked python eval_sweep.py $(printf -- '--model %s ' {{models}}) {{args}}
+
+# Report on results already on disk as markdown; no label means every result
+eval-report *args:
+    @cd {{evals_dir}} && uv run --locked python report_from_results.py {{args}}
+
 # Test the eval harness itself
 eval-test:
     cd {{evals_dir}} && uv run --locked pytest -v

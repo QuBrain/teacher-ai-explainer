@@ -9,7 +9,12 @@ def enable_tracing(tags: list[str] | None = None) -> bool:
 
     if not export_langfuse_env(os.environ):
         return False
-    import langfuse  # noqa: F401  (LiteLLM imports the SDK itself once the callback is named)
+    try:
+        import langfuse  # noqa: F401  (LiteLLM imports the SDK itself once the callback is named)
+    except ImportError:
+        # Credentials without the SDK is a missing extra, not a reason to fail a run (D43).
+        print("Langfuse credentials found but the SDK is not installed; tracing is off.")
+        return False
     import litellm
 
     litellm.success_callback = ["langfuse"]

@@ -22,7 +22,7 @@ Establish the context first, then ask for one decision, at a time, or all action
 
 ### Done means checked
 
-Before saying a change is complete, run the check that would catch the mistake you are most likely to have made. For a sweep over comments, that is comparing the code with comments removed before and after.
+Before saying a change is complete, run the check that would catch the mistake you are most likely to have made. For a eval-sweep over comments, that is comparing the code with comments removed before and after.
 
 ## Documentation
 

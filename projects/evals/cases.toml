@@ -3,8 +3,10 @@
 [settings]
 # The protocol has no end-of-turn message, so a turn ends when no node arrives for this long.
 idle_timeout_s = 10
-# A whole turn is abandoned after this long.
+# How long the harness listens for nodes; inference already in flight keeps running, so this is not a spend cap.
 turn_timeout_s = 300
+# The spend cap: cancel the turn after this many model calls.
+max_calls = 30
 
 [[case]]
 id = "linear-easy"

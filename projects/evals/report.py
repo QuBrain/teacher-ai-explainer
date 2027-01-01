@@ -9,7 +9,7 @@ from pathlib import Path
 from checks import Finding, check_turn, failed
 from harness import Turn
 from judge import Verdict
-from support import PRICES_TOML, RESULTS_DIR
+from support import MODELS_TOML, PRICES_TOML, RESULTS_DIR
 
 
 @dataclass(frozen=True)
@@ -17,6 +17,7 @@ class Measurement:
     """One turn with its findings, verdicts and derived numbers."""
 
     case_id: str
+    model: str
     subject: str
     difficulty: str
     nodes: int
@@ -102,6 +103,7 @@ def measure(
     findings: list[Finding] = check_turn(turn)
     return Measurement(
         case_id=turn.case.id,
+        model=turn.calls[0].model if turn.calls else "",
         subject=turn.case.subject,
         difficulty=turn.case.difficulty,
         nodes=len(turn.nodes),
@@ -184,7 +186,13 @@ def summarise(measurements: list[Measurement]) -> dict:
     }
 
 
-def write(label: str, measurements: list[Measurement], directory: Path = RESULTS_DIR) -> Path:
+def write(
+    label: str,
+    measurements: list[Measurement],
+    directory: Path = RESULTS_DIR,
+    tutor_model: str = "",
+    judge_model: str = "",
+) -> Path:
     """Persist one run so a later prompt change can be diffed against it."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{label}.json"
@@ -192,6 +200,8 @@ def write(label: str, measurements: list[Measurement], directory: Path = RESULTS
         json.dumps(
             {
                 "label": label,
+                "tutor_model": tutor_model,
+                "judge_model": judge_model,
                 "summary": summarise(measurements),
                 "cases": [asdict(m) for m in measurements],
             },
@@ -204,8 +214,8 @@ def write(label: str, measurements: list[Measurement], directory: Path = RESULTS
 
 def table(measurements: list[Measurement]) -> str:
     header = (
-        f"{'case':22} {'nodes':>5} {'wall':>7} {'model':>7} {'in':>6} {'out':>6} "
-        f"{'$':>8} {'judge':>5}  checks"
+        f"{'case':22} {'nodes':>5} {'wall_ms':>8} {'model_ms':>8} {'in_tok':>7} {'out_tok':>8} "
+        f"{'usd':>9} {'judge':>5}  checks"
     )
     lines = [header, "-" * len(header)]
     for m in measurements:
@@ -217,3 +227,21 @@ def table(measurements: list[Measurement]) -> str:
             f"{m.completion_tokens:>6} {cost:>8} {judge:>5}  {checks}"
         )
     return "\n".join(lines)
+
+
+def load_models(path: Path = MODELS_TOML) -> dict:
+    """Defaults plus per-model overrides: sampling, thinking and the spend caps (D51)."""
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    return {"defaults": raw.get("defaults", {}), "model": raw.get("model", {})}
+
+
+def model_settings(settings: dict, model: str) -> dict:
+    """One model's settings: its own keys over the defaults."""
+    merged = dict(settings.get("defaults", {}))
+    merged.update(settings.get("model", {}).get(model, {}))
+    return merged
+
+
+def judge_max_calls(judge_model: str) -> int:
+    """The judge's own spend cap, which is separate from and higher than the tutor's (D51)."""
+    return int(model_settings(load_models(), judge_model).get("judge_max_calls", 12))

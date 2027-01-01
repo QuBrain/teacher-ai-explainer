@@ -23,17 +23,21 @@ One case is the loop while you are changing a prompt or a check: it costs cents 
 
 ```sh
 EVALS_REPEATS=3 just eval my-label
+just eval-sweep "ollama/gemma4:cloud ollama/gpt-oss:20b-cloud" --no-score   # several models
+just eval-sweep "ollama/gemma4:cloud" --case quadratic --case linear-easy   # a sub-set of cases
 ```
 
-One pass is not a measurement: the same prompt on the same model has produced 9, 16 and 21 nodes. Three repeats is the cheapest run that shows a spread. The label names the result file.
+One pass is not a measurement: the same prompt on the same model has produced 9, 16, 21 and 142 nodes. Three repeats is the cheapest run that shows a spread. `just eval-sweep` writes one result file per model, named after it, and `just eval-report` then puts them side by side.
 
 ## 4. Read it
 
 ```sh
-$EDITOR projects/evals/results/my-label.json
+just eval-report                      # every result on disk, compared
+just eval-report my-label             # one run
+just eval-report > report.md          # markdown, ready to attach to a PR
 ```
 
-The table prints per case. `judge` shows `-` when no verdict was returned, and the run says which model was unsuitable. The appendix prints what the eval itself cost, kept apart from the tutor's cost. Both files and the appendix are the report; nothing uploads them, so share the JSON.
+The report leads with one line per run, so two models sit side by side without re-running either, then each run's per-case table. `judge` shows `-` when no verdict was returned, and the run says which model was unsuitable. Nothing uploads the report: share the output or the JSON in `projects/evals/results/`.
 
 ## 5. If tracing is on
 

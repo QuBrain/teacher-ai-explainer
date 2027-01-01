@@ -24,9 +24,13 @@ The step-by-step is [run-an-eval.md](../../docs/how-to/run-an-eval.md).
 just eval-case linear-easy      # one case
 just eval                        # all ten, label "local"
 just eval my-label               # all ten, label "my-label"
+just eval-report > report.md     # collate every result on disk as markdown
+just eval-sweep "ollama/a:cloud ollama/b:cloud"   # several models, whole set or --case subset
 ```
 
 A run writes `results/<label>.json`. Those files are git-ignored: a measurement is not source.
+
+A turn is cancelled after `max_calls` model calls (30, in `cases.toml`), and the case is marked `inference budget spent`. That is a spend cap, not a timeout: `turn_timeout_s` only stops the harness listening, and inference already running would keep spending without it.
 
 The model is chosen by environment, not by a flag:
 
@@ -34,7 +38,7 @@ The model is chosen by environment, not by a flag:
 |---|---|---|
 | `EVALS_TUTOR_MODEL` | `ollama/gpt-oss:120b-cloud` | model under test |
 | `EVALS_JUDGE_MODEL` | `ollama/gemma4:cloud` | model that scores friendliness |
-| `EVALS_JUDGE` | on | `off` skips the judge and its cost |
+| `EVALS_JUDGE` | **off** | `1` runs the judge and pays for it |
 | `EVALS_JUDGE_REPEATS` | `3` | verdicts per transcript |
 | `EVALS_REPEATS` | `1` | turns per case |
 | `EVALS_OLLAMA_URL` | `http://localhost:11434` | Ollama base URL |
@@ -59,6 +63,8 @@ A single turn is not a measurement. The same prompt on the same model has produc
 | File | Holds |
 |---|---|
 | `run_evals.py` | the command line, the case loop, the printed report |
+| `eval-sweep.py` | many models against many cases; one result file each |
+| `report_from_results.py` | collates stored results into one report: comparison, model-by-case matrix, appendix |
 | `harness.py` | points the backend at the model under test, drives the websocket, records each call |
 | `checks.py` | the eight deterministic findings |
 | `judge.py` | the rubric and the tool-call verdict, plus suitability |
@@ -68,6 +74,7 @@ A single turn is not a measurement. The same prompt on the same model has produc
 | `support.py` | paths, defaults, environment precedence |
 | `cases.toml` | the ten cases |
 | `prices.toml` | per-model rates, optional off-peak and 200K-tier keys, `[[override]]` for a declared rate |
+| `models.toml` | per-model sampling, thinking, `max_calls`, and the judge's separate `judge_max_calls` ([D51](../../docs/explanation/decisions/evals.md)) |
 
 ## Test it
 

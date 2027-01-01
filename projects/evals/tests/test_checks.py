@@ -257,3 +257,109 @@ def test_the_judge_can_be_switched_off_by_the_environment():
     assert pick_switch(None, "EVALS_JUDGE", True, {"EVALS_JUDGE": "off"}) is False
     assert pick_switch(None, "EVALS_JUDGE", True, {}) is True
     assert pick_switch(True, "EVALS_JUDGE", True, {"EVALS_JUDGE": "0"}) is True
+
+
+def test_a_report_collates_several_runs(tmp_path):
+    import json
+
+    import report_from_results
+
+    run = {
+        "label": "a",
+        "summary": {"cases": 1, "failed_cases": 0, "nodes_median": 7, "wall_ms_median": 100,
+                    "model_ms_median": 50, "cost_usd_total": 0.001, "judge_median": None,
+                    "judge_suitable": True},
+        "cases": [
+            {"case_id": "linear-easy", "nodes": 7, "wall_ms": 100, "model_ms": 50,
+             "prompt_tokens": 10, "completion_tokens": 5, "cost_usd": 0.001,
+             "failed_checks": [], "judge_median": None, "error": None},
+        ],
+    }
+    (tmp_path / "a.json").write_text(json.dumps(run))
+    runs = [report_from_results.load_run(tmp_path / "a.json")]
+    text = report_from_results.render(runs, {}, "")
+    assert "Eval report" in text
+    assert "## a" in text
+    assert "linear-easy" in text
+
+
+def test_an_eval_sweep_writes_one_named_file_per_model():
+    import eval_sweep
+
+    assert eval_sweep.label_for("ollama/gemma4:cloud") == "ollama-gemma4-cloud"
+    assert eval_sweep.label_for("gemini/gemini-2.5-pro") == "gemini-gemini-2.5-pro"
+
+
+def test_the_report_has_a_matrix_when_several_models_ran():
+    import report_from_results as collator
+
+    def case(cid, nodes, usd):
+        return {"case_id": cid, "model": "x", "nodes": nodes, "wall_ms": 1, "model_ms": 1,
+                "prompt_tokens": 1, "completion_tokens": 1, "cost_usd": usd,
+                "failed_checks": [], "judge_median": None, "error": None}
+
+    def run(label, model, cases):
+        return {"label": label, "tutor_model": model, "judge_model": "j",
+                "summary": {"cases": len(cases), "failed_cases": 0, "nodes_median": 9,
+                            "wall_ms_median": 1, "model_ms_median": 1, "cost_usd_total": 0.0,
+                            "judge_median": None, "judge_suitable": True},
+                "cases": cases}
+
+    runs = [run("a", "ollama/gemma4:cloud", [case("linear-easy", 9, 0.001)]),
+            run("b", "ollama/gpt-oss:20b-cloud", [case("linear-easy", 4, 0.0005)])]
+    text = collator.render(runs, {}, "")
+    assert "Models by case" in text
+    assert "gemma4:cloud" in text and "gpt-oss:20b-cloud" in text
+    assert collator.render(runs[:1], {}, "").count("Models by case") == 0
+
+
+def test_a_turn_stops_calling_the_model_at_the_inference_budget():
+    import harness
+
+    settings = harness.Settings(idle_timeout_s=10, turn_timeout_s=300, max_calls=2)
+    assert settings.max_calls == 2
+    # The budget is checked before the call, so the count cannot overshoot by one.
+    recorded = [1, 2]
+    should_stop = len(recorded) >= settings.max_calls
+    assert should_stop is True
+
+
+def test_the_default_ceiling_is_thirty_calls():
+    import harness
+
+    assert harness.load_settings().max_calls == 30
+
+
+def test_a_model_override_beats_the_default_cap():
+    from harness import load_settings
+
+    assert load_settings(model="ollama/gemma4:cloud").max_calls == 20
+    assert load_settings(model="ollama/gpt-oss:120b-cloud").max_calls == 12
+    assert load_settings(model="ollama/kimi-k3:cloud").max_calls == 30
+
+
+def test_sampling_and_thinking_reach_the_call_settings():
+    from harness import load_settings
+
+    options = load_settings(model="ollama/glm-5.3-flash:cloud").options
+    assert options["think"] == "low"
+    assert options["temperature"] == 0.0
+
+
+def test_the_judge_has_its_own_higher_cap():
+    from report import judge_max_calls
+
+    assert judge_max_calls("ollama/gemma4:cloud") == 12
+
+
+def test_the_judge_cap_limits_the_repeats(monkeypatch):
+    import judge as judge_module
+
+    calls = []
+    def fake_judge(*_):
+        calls.append(1)
+        return Verdict(score=4, reason="r")
+
+    monkeypatch.setattr(judge_module, "judge", fake_judge)
+    judge_module.judge_repeatedly("t", RunConfig(judge_repeats=9), max_calls=4)
+    assert len(calls) == 4

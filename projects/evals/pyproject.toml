@@ -16,11 +16,11 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
+    # LiteLLM's Langfuse callback needs this, and a default install must be able to trace (D43).
+    "langfuse>=4.7,<5",
+    # The deepeval comparison of the spike; dropped once a framework is chosen (D41).
+    "deepeval==4.3.7",
 ]
-# Tracing is optional so a run without a Langfuse server installs nothing.
-trace = ["langfuse>=4.7,<5"]
-# The deepeval comparison of the spike; dropped once a framework is chosen (D41).
-spike = ["deepeval==4.3.7"]
 
 [tool.uv]
 package = false

@@ -16,7 +16,7 @@ Prices live in `prices.toml` per million tokens, with optional `off_peak_*` keys
 
 ### D43 Langfuse credentials are read from either name
 
-`tracing.py` copies `HERMES_LANGFUSE_PUBLIC_KEY`, `HERMES_LANGFUSE_SECRET_KEY` and `HERMES_LANGFUSE_BASE_URL` onto the bare names LiteLLM reads, so one exported set serves both tools. The callback needs `langfuse>=4.7,<5`: at 5.x LiteLLM logs `litellm requires langfuse>=4.7,<5` and drops the trace without failing the call, so the pin lives in the `trace` dependency group and the integration is absent from a default install.
+`tracing.py` copies `HERMES_LANGFUSE_PUBLIC_KEY`, `HERMES_LANGFUSE_SECRET_KEY` and `HERMES_LANGFUSE_BASE_URL` onto the bare names LiteLLM reads, so one exported set serves both tools. The callback needs `langfuse>=4.7,<5`: at 5.x LiteLLM logs `litellm requires langfuse>=4.7,<5` and drops the trace without failing the call. The pin is in the `dev` group, not an optional one, because `uv sync` installs `dependencies` and `dev` and nothing else: a group that no recipe installs made tracing work on one machine and raise `ModuleNotFoundError` on the next. The objection to a telemetry SDK is about the deployable backend shipping `LITELLM_TELEMETRY`; this unit is a test harness and is never deployed.
 
 ### D44 A model outside the fleet needs a flag
 
@@ -33,3 +33,15 @@ A run costs what the tutor spent and what the judge spent to measure it. The jud
 ### D47 CI runs the static gates, not a run
 
 `just check`, `npm run lint`'s Python counterpart and `tests/` cover the eval unit, and CI may run them because they need no model. A run needs a reachable model and there is no deterministic access to one on a runner, so `ci.yml` has no eval job and reports are shared out of band. The alternative — a job that skips when no key is set — reports green on a run that never happened.
+
+### D48 The report is rebuilt from stored results
+
+`report_from_results.py` reads `results/*.json` and writes the report, so comparing two models costs no model calls and a run is never re-executed to be described. It leads with one line per run — cases, failures, median nodes, wall, model time, cost, judge and suitability — then each run's cases, then the appendix. The graphs stay in the JSON and out of the report: a comparison over five runs would otherwise carry several hundred kilobytes of LaTeX that nobody reads to compare two numbers.
+
+### D49 A eval-sweep writes one result per model, and the report joins them
+
+`eval-sweep.py` runs several models over the whole case set or a `--case` subset, writing `results/<model>.json` per model with its name and judge recorded, so each file stands alone and a failed eval-sweep still leaves what finished. `report_from_results.py` then joins them: a comparison of runs, then a matrix of cases against models carrying nodes and cost, then each run's cases and the appendix. One file per model rather than one file per eval-sweep, because a file that names its model can be copied, shared, and compared against a run from a month ago without knowing what produced the eval-sweep it came from.
+
+### D51 Sampling, thinking and spend caps are per model, in their own file
+
+`models.toml` holds a `[defaults]` table and a `[model."<name>"]` table that overrides it, because these settings are properties of a model rather than of the eval. `temperature`, `top_p`, `top_k`, `presence_penalty`, `frequency_penalty` and `think` are applied in the harness recorder, since the backend hardcodes `temperature=0.1`; `think` is optional because `gemma4:cloud` ignores it while `glm-5.3-flash:cloud` produces thinking text. `max_calls` caps the tutor per model — the same prompt has produced 7 to 142 nodes on `gemma4:cloud` — and `judge_max_calls` caps the judge separately and higher, because a verdict is one call per repeat and a judge that needs four attempts is still a judge. Both caps cancel rather than truncate: the tutor sends `{"type": "cancel"}` and the case records `inference budget spent`.

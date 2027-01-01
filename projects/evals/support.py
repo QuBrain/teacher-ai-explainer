@@ -6,6 +6,7 @@ from pathlib import Path
 
 CANDIDATES_TOML = Path(__file__).resolve().parent / "cases.toml"
 PRICES_TOML = Path(__file__).resolve().parent / "prices.toml"
+MODELS_TOML = Path(__file__).resolve().parent / "models.toml"
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
 DEFAULT_TUTOR = "ollama/gpt-oss:120b-cloud"
@@ -18,6 +19,7 @@ JUDGE_ENV = "EVALS_JUDGE_MODEL"
 OLLAMA_URL_ENV = "EVALS_OLLAMA_URL"
 JUDGE_REPEATS_ENV = "EVALS_JUDGE_REPEATS"
 JUDGE_SWITCH_ENV = "EVALS_JUDGE"
+TUTORS_ENV = "EVALS_TUTOR_MODELS"
 REPEATS_ENV = "EVALS_REPEATS"
 
 TRUTHY = {"1", "true", "yes", "on"}
@@ -38,6 +40,12 @@ def export_langfuse_env(environ: dict[str, str] | None = None) -> bool:
         if not environ.get(plain) and environ.get(prefixed):
             environ[plain] = environ[prefixed]
     return all(environ.get(name) for name in LANGFUSE_ALIASES)
+
+
+def env_list(env: str, environ: dict[str, str] | None = None) -> list[str]:
+    """A comma-separated environment variable as a list, blank entries dropped."""
+    environ = os.environ if environ is None else environ
+    return [part.strip() for part in environ.get(env, "").split(",") if part.strip()]
 
 
 def pick(flag: str | None, env: str, default: str, environ: dict[str, str] | None = None) -> str:
@@ -81,7 +89,7 @@ class RunConfig:
     ollama_url: str = DEFAULT_OLLAMA_URL
     repeats: int = 1
     judge_repeats: int = 3
-    judge: bool = True
+    judge: bool = False
     label: str = "local"
 
     @property

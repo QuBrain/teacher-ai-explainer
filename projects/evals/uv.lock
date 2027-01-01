@@ -1951,14 +1951,10 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "deepeval" },
+    { name = "langfuse" },
     { name = "pytest" },
     { name = "ruff" },
-]
-spike = [
-    { name = "deepeval" },
-]
-trace = [
-    { name = "langfuse" },
 ]
 
 [package.metadata]
@@ -1970,11 +1966,11 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "deepeval", specifier = "==4.3.7" },
+    { name = "langfuse", specifier = ">=4.7,<5" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "ruff", specifier = ">=0.6" },
 ]
-spike = [{ name = "deepeval", specifier = "==4.3.7" }]
-trace = [{ name = "langfuse", specifier = ">=4.7,<5" }]
 
 [[package]]
 name = "tenacity"
