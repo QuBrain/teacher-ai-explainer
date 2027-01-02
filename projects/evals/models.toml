@@ -1,0 +1,24 @@
+# Per-model run settings: sampling, thinking, and the spend caps (D51).
+
+[defaults]
+temperature = 0.1
+top_p = 1.0
+# The tutor's spend cap: the turn is cancelled after this many model calls.
+max_calls = 40
+# The judge's cap is separate and higher: one verdict per repeat, plus retries.
+judge_max_calls = 12
+# A judge that fails this many times in a row is not a judge (D45).
+judge_repeats = 3
+
+[model."ollama/gemma4:cloud"]
+# Ignores `think`, and runs long: 7 to 142 nodes on the same prompt.
+max_calls = 50
+
+[model."ollama/glm-5.3-flash:cloud"]
+think = "low"
+
+[model."ollama/deepseek-v4.1-flash:cloud"]
+think = "high"
+
+[model."ollama/gpt-oss:120b-cloud"]
+max_calls = 25
